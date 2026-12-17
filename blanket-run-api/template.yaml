@@ -3,20 +3,84 @@ Transform: AWS::Serverless-2016-10-31
 Description: >
   blanket-run-api
 
-  SAM Template for Blanket Run API
+  SAM Template for Blanket Run API (Milestone M1: Data & Inventory)
 
 Globals:
   Function:
     Timeout: 10
+    Runtime: nodejs22.x
+    Architectures:
+      - x86_64
+    Environment:
+      Variables:
+        TABLE_NAME: !Ref BlanketRunTable
 
 Resources:
+  BlanketRunTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: BlanketRunTable
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+        - AttributeName: GSI1PK
+          AttributeType: S
+        - AttributeName: GSI1SK
+          AttributeType: S
+        - AttributeName: GSI2PK
+          AttributeType: S
+        - AttributeName: GSI2SK
+          AttributeType: S
+        - AttributeName: GSI3PK
+          AttributeType: S
+        - AttributeName: GSI3SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: GSI1
+          KeySchema:
+            - AttributeName: GSI1PK
+              KeyType: HASH
+            - AttributeName: GSI1SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: GSI2
+          KeySchema:
+            - AttributeName: GSI2PK
+              KeyType: HASH
+            - AttributeName: GSI2SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: GSI3
+          KeySchema:
+            - AttributeName: GSI3PK
+              KeyType: HASH
+            - AttributeName: GSI3SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+      StreamSpecification:
+        StreamViewType: NEW_AND_OLD_IMAGES
+
   BlanketRunApi:
     Type: AWS::Serverless::Api
     Properties:
       StageName: Prod
       Cors:
         AllowMethods: "'GET,POST,PUT,DELETE,OPTIONS'"
-        AllowHeaders: "'Content-Type,Authorization'"
+        AllowHeaders: "'Content-Type,Authorization,Idempotency-Key'"
         AllowOrigin: "'*'"
 
   HealthFunction:
@@ -24,9 +88,6 @@ Resources:
     Properties:
       CodeUri: .
       Handler: index.handler
-      Runtime: nodejs22.x
-      Architectures:
-        - x86_64
       Events:
         Health:
           Type: Api
@@ -43,6 +104,150 @@ Resources:
         EntryPoints:
           - src/handlers/health/index.ts
 
+  CreatePointFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: create.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref BlanketRunTable
+      Events:
+        CreatePoint:
+          Type: Api
+          Properties:
+            RestApiId: !Ref BlanketRunApi
+            Path: /points
+            Method: post
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: "es2020"
+        Sourcemap: true
+        EntryPoints:
+          - src/handlers/points/create.ts
+
+  ListPointsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: list.handler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref BlanketRunTable
+      Events:
+        ListPoints:
+          Type: Api
+          Properties:
+            RestApiId: !Ref BlanketRunApi
+            Path: /points
+            Method: get
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: "es2020"
+        Sourcemap: true
+        EntryPoints:
+          - src/handlers/points/list.ts
+
+  CreateBundleFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: create.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref BlanketRunTable
+      Events:
+        CreateBundle:
+          Type: Api
+          Properties:
+            RestApiId: !Ref BlanketRunApi
+            Path: /bundles
+            Method: post
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: "es2020"
+        Sourcemap: true
+        EntryPoints:
+          - src/handlers/bundles/create.ts
+
+  ListBundlesFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: list.handler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref BlanketRunTable
+      Events:
+        ListBundles:
+          Type: Api
+          Properties:
+            RestApiId: !Ref BlanketRunApi
+            Path: /bundles
+            Method: get
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: "es2020"
+        Sourcemap: true
+        EntryPoints:
+          - src/handlers/bundles/list.ts
+
+  GetBundleFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: get.handler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref BlanketRunTable
+      Events:
+        GetBundle:
+          Type: Api
+          Properties:
+            RestApiId: !Ref BlanketRunApi
+            Path: /bundles/{bundleId}
+            Method: get
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: "es2020"
+        Sourcemap: true
+        EntryPoints:
+          - src/handlers/bundles/get.ts
+
+  ListSheltersFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: list.handler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref BlanketRunTable
+      Events:
+        ListShelters:
+          Type: Api
+          Properties:
+            RestApiId: !Ref BlanketRunApi
+            Path: /shelters
+            Method: get
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: "es2020"
+        Sourcemap: true
+        EntryPoints:
+          - src/handlers/shelters/list.ts
+
 Outputs:
   BlanketRunApiUrl:
     Description: "API Gateway endpoint URL for Prod stage"
@@ -53,3 +258,9 @@ Outputs:
   HealthFunctionArn:
     Description: "Health Lambda Function ARN"
     Value: !GetAtt HealthFunction.Arn
+  BlanketRunTableName:
+    Description: "DynamoDB single-table name"
+    Value: !Ref BlanketRunTable
+  BlanketRunTableArn:
+    Description: "DynamoDB single-table ARN"
+    Value: !GetAtt BlanketRunTable.Arn
