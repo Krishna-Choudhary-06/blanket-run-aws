@@ -1,0 +1,17 @@
+{
+  "name": "blanket-run-api",
+  "version": "1.0.0",
+  "description": "Blanket Run Serverless API",
+  "license": "MIT",
+  "scripts": {
+    "compile": "tsc --noEmit"
+  },
+  "dependencies": {
+    "esbuild": "^0.24.0"
+  },
+  "devDependencies": {
+    "@types/aws-lambda": "^8.10.145",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0"
+  }
+}
