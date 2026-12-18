@@ -1,0 +1,77 @@
+import type { Config } from "tailwindcss";
+
+const config: Config = {
+  darkMode: "class",
+  content: [
+    "./app/**/*.{js,ts,jsx,tsx,mdx}",
+    "./src/**/*.{js,ts,jsx,tsx,mdx}",
+  ],
+  theme: {
+    extend: {
+      colors: {
+        primary: "#E2E8F0",
+        "on-primary": "#0B1120",
+        "primary-hover": "#CBD5E1",
+        surface: "#0B1120",
+        "on-surface": "#E2E8F0",
+        "surface-elevated": "#131C31",
+        "on-surface-elevated": "#E2E8F0",
+        "surface-muted": "#1E293B",
+        "on-surface-muted": "#94A3B8",
+        "on-surface-subtle": "#7E8FA6",
+        outline: "#24324B",
+        "outline-strong": "#334155",
+        emerald: "#34D399",
+        success: "#064E3B",
+        "on-success": "#A7F3D0",
+        "success-border": "#059669",
+        indigo: "#818CF8",
+        claimed: "#1E1B4B",
+        "on-claimed": "#C7D2FE",
+        "claimed-border": "#4F46E5",
+        amber: "#F59E0B",
+        warning: "#451A03",
+        "on-warning": "#FDE68A",
+        "warning-border": "#D97706",
+        rose: "#FB7185",
+        danger: "#4C0519",
+        "on-danger": "#FECDD3",
+        "danger-border": "#E11D48",
+      },
+      borderRadius: {
+        sm: "6px",
+        DEFAULT: "8px",
+        md: "12px",
+        lg: "16px",
+        xl: "20px",
+        full: "9999px",
+      },
+      spacing: {
+        "gutter-xs": "4px",
+        "gutter-sm": "8px",
+        "gutter-md": "12px",
+        "gutter-lg": "16px",
+        "gutter-xl": "24px",
+        section: "32px",
+        "page-margin": "28px",
+      },
+      fontFamily: {
+        display: ["Inter", "system-ui", "sans-serif"],
+        headline: ["Inter", "system-ui", "sans-serif"],
+        title: ["Inter", "system-ui", "sans-serif"],
+        body: ["Inter", "system-ui", "sans-serif"],
+        label: ["Inter", "system-ui", "sans-serif"],
+        micro: ["Inter", "system-ui", "sans-serif"],
+        mono: ["JetBrains Mono", "ui-monospace", "monospace"],
+      },
+      transitionDuration: {
+        "state-change": "120ms",
+        "surface-enter": "220ms",
+        "surface-exit": "150ms",
+      },
+    },
+  },
+  plugins: [],
+};
+
+export default config;

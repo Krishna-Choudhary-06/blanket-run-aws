@@ -1,10 +1,11 @@
 import type { APIGatewayProxyResult } from "aws-lambda";
+import { ForbiddenError, UnauthorizedError } from "./auth";
 
 const CORS_HEADERS: Record<string, string> = {
   "Content-Type": "application/json",
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
-    "Content-Type,Authorization,Idempotency-Key,x-volunteer-id,x-role",
+    "Content-Type,Authorization,Idempotency-Key",
   "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
 };
 
@@ -65,6 +66,40 @@ export function conflict(message: string): APIGatewayProxyResult {
       message,
     },
   });
+}
+
+export function unauthorized(
+  message = "Authentication required"
+): APIGatewayProxyResult {
+  return buildResponse(401, {
+    success: false,
+    error: {
+      code: "UNAUTHORIZED",
+      message,
+    },
+  });
+}
+
+export function forbidden(
+  message = "Insufficient permissions"
+): APIGatewayProxyResult {
+  return buildResponse(403, {
+    success: false,
+    error: {
+      code: "FORBIDDEN",
+      message,
+    },
+  });
+}
+
+export function authErrorResponse(error: unknown): APIGatewayProxyResult | null {
+  if (error instanceof UnauthorizedError) {
+    return unauthorized(error.message);
+  }
+  if (error instanceof ForbiddenError) {
+    return forbidden(error.message);
+  }
+  return null;
 }
 
 export function serverError(

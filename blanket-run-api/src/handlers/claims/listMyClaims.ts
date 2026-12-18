@@ -1,27 +1,20 @@
 import type { APIGatewayProxyHandler } from "aws-lambda";
 import { listVolunteerClaims } from "../../repositories/claimRepository";
-import { badRequest, ok, serverError } from "../../utils/response";
-import {
-  getHeaderIgnoreCase,
-  volunteerIdHeaderSchema,
-} from "../../validators/schemas";
+import { getAuthContext, requireRole } from "../../utils/auth";
+import { authErrorResponse, ok, serverError } from "../../utils/response";
 
 export const handler: APIGatewayProxyHandler = async (event) => {
   try {
-    const volunteerId =
-      getHeaderIgnoreCase(event.headers, "x-volunteer-id") ?? "";
-    const validated = volunteerIdHeaderSchema.safeParse(volunteerId);
+    const auth = getAuthContext(event);
+    requireRole(auth, ["VOLUNTEER"]);
 
-    if (!validated.success) {
-      return badRequest(
-        "Validation failed",
-        validated.error.flatten().formErrors
-      );
-    }
-
-    const claims = await listVolunteerClaims(validated.data);
+    const claims = await listVolunteerClaims(auth.userId);
     return ok(claims);
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) {
+      return authRes;
+    }
     console.error("Error listing volunteer claims:", error);
     return serverError("Failed to list volunteer claims");
   }

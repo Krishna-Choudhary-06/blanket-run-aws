@@ -21,7 +21,8 @@ const mockContext = {} as Context;
 function makeClaimEvent(
   bundleId: string,
   body: unknown,
-  headers: Record<string, string> = {}
+  headers: Record<string, string> = {},
+  volunteerId: string | null = "VOL_1"
 ): APIGatewayProxyEvent {
   return {
     body: body === null ? null : JSON.stringify(body),
@@ -34,7 +35,18 @@ function makeClaimEvent(
     queryStringParameters: null,
     multiValueQueryStringParameters: null,
     stageVariables: null,
-    requestContext: {} as APIGatewayProxyEvent["requestContext"],
+    requestContext: (volunteerId
+      ? {
+          authorizer: {
+            jwt: {
+              claims: {
+                sub: volunteerId,
+                "cognito:groups": ["VOLUNTEER"],
+              },
+            },
+          },
+        }
+      : {}) as unknown as APIGatewayProxyEvent["requestContext"],
     resource: "",
   };
 }
@@ -67,34 +79,26 @@ describe("M2 Atomic Claim & Idempotency Unit Tests", () => {
     process.env.TABLE_NAME = "BlanketRunTable";
   });
 
-  it("returns 400 when Idempotency-Key or x-volunteer-id or shelterId is missing", async () => {
+  it("returns 400 when Idempotency-Key or shelterId is missing, and 401 when JWT claims are missing", async () => {
     const missingIdempotency = await claimBundleHandler(
-      makeClaimEvent(
-        "BND_1",
-        { shelterId: "SH_1" },
-        { "x-volunteer-id": "VOL_1" }
-      ),
+      makeClaimEvent("BND_1", { shelterId: "SH_1" }, {}),
       mockContext,
       () => {}
     );
     expect(missingIdempotency?.statusCode).toBe(400);
 
     const missingVolunteer = await claimBundleHandler(
-      makeClaimEvent(
-        "BND_1",
-        { shelterId: "SH_1" },
-        { "Idempotency-Key": "key-1" }
-      ),
+      makeClaimEvent("BND_1", { shelterId: "SH_1" }, { "Idempotency-Key": "key-1" }, null),
       mockContext,
       () => {}
     );
-    expect(missingVolunteer?.statusCode).toBe(400);
+    expect(missingVolunteer?.statusCode).toBe(401);
 
     const missingShelter = await claimBundleHandler(
       makeClaimEvent(
         "BND_1",
         {},
-        { "Idempotency-Key": "key-1", "x-volunteer-id": "VOL_1" }
+        { "Idempotency-Key": "key-1" }
       ),
       mockContext,
       () => {}

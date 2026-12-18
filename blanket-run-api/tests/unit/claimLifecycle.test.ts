@@ -29,7 +29,9 @@ const ddbMock = mockClient(DynamoDBDocumentClient);
 const mockContext = {} as Context;
 
 function makeEvent(
-  overrides: Partial<APIGatewayProxyEvent> = {}
+  overrides: Partial<APIGatewayProxyEvent> = {},
+  role: "VOLUNTEER" | "SHELTER_MANAGER" | "ADMIN" | null = "VOLUNTEER",
+  userId = "VOL_1"
 ): APIGatewayProxyEvent {
   return {
     body: null,
@@ -42,7 +44,18 @@ function makeEvent(
     queryStringParameters: null,
     multiValueQueryStringParameters: null,
     stageVariables: null,
-    requestContext: {} as APIGatewayProxyEvent["requestContext"],
+    requestContext: (role
+      ? {
+          authorizer: {
+            jwt: {
+              claims: {
+                sub: userId,
+                "cognito:groups": [role],
+              },
+            },
+          },
+        }
+      : {}) as unknown as APIGatewayProxyEvent["requestContext"],
     resource: "",
     ...overrides,
   };
@@ -109,13 +122,13 @@ describe("M3 Claim Lifecycle & Expiration Unit Tests", () => {
       });
     });
 
-    it("returns 400 when x-volunteer-id header is missing", async () => {
+    it("returns 401 when JWT claims are missing", async () => {
       const res = await listMyClaimsHandler(
-        makeEvent({ httpMethod: "GET", path: "/volunteers/me/claims" }),
+        makeEvent({ httpMethod: "GET", path: "/volunteers/me/claims" }, null),
         mockContext,
         () => {}
       );
-      expect(res?.statusCode).toBe(400);
+      expect(res?.statusCode).toBe(401);
     });
   });
 
@@ -318,11 +331,15 @@ describe("M3 Claim Lifecycle & Expiration Unit Tests", () => {
       });
 
       const res = await updateNeedHandler(
-        makeEvent({
-          httpMethod: "PUT",
-          pathParameters: { shelterId: "SH_1" },
-          body: JSON.stringify({ category: "BLANKET", requiredQty: 30 }),
-        }),
+        makeEvent(
+          {
+            httpMethod: "PUT",
+            pathParameters: { shelterId: "SH_1" },
+            body: JSON.stringify({ category: "BLANKET", requiredQty: 30 }),
+          },
+          "SHELTER_MANAGER",
+          "MGR_1"
+        ),
         mockContext,
         () => {}
       );
@@ -335,33 +352,45 @@ describe("M3 Claim Lifecycle & Expiration Unit Tests", () => {
 
     it("returns 400 for negative/non-integer requiredQty or invalid category", async () => {
       const negRes = await updateNeedHandler(
-        makeEvent({
-          httpMethod: "PUT",
-          pathParameters: { shelterId: "SH_1" },
-          body: JSON.stringify({ category: "BLANKET", requiredQty: -1 }),
-        }),
+        makeEvent(
+          {
+            httpMethod: "PUT",
+            pathParameters: { shelterId: "SH_1" },
+            body: JSON.stringify({ category: "BLANKET", requiredQty: -1 }),
+          },
+          "SHELTER_MANAGER",
+          "MGR_1"
+        ),
         mockContext,
         () => {}
       );
       expect(negRes?.statusCode).toBe(400);
 
       const floatRes = await updateNeedHandler(
-        makeEvent({
-          httpMethod: "PUT",
-          pathParameters: { shelterId: "SH_1" },
-          body: JSON.stringify({ category: "BLANKET", requiredQty: 12.5 }),
-        }),
+        makeEvent(
+          {
+            httpMethod: "PUT",
+            pathParameters: { shelterId: "SH_1" },
+            body: JSON.stringify({ category: "BLANKET", requiredQty: 12.5 }),
+          },
+          "SHELTER_MANAGER",
+          "MGR_1"
+        ),
         mockContext,
         () => {}
       );
       expect(floatRes?.statusCode).toBe(400);
 
       const badCatRes = await updateNeedHandler(
-        makeEvent({
-          httpMethod: "PUT",
-          pathParameters: { shelterId: "SH_1" },
-          body: JSON.stringify({ category: "TENT", requiredQty: 10 }),
-        }),
+        makeEvent(
+          {
+            httpMethod: "PUT",
+            pathParameters: { shelterId: "SH_1" },
+            body: JSON.stringify({ category: "TENT", requiredQty: 10 }),
+          },
+          "SHELTER_MANAGER",
+          "MGR_1"
+        ),
         mockContext,
         () => {}
       );
@@ -384,11 +413,15 @@ describe("M3 Claim Lifecycle & Expiration Unit Tests", () => {
       });
 
       const res = await updateNeedHandler(
-        makeEvent({
-          httpMethod: "PUT",
-          pathParameters: { shelterId: "SH_1" },
-          body: JSON.stringify({ category: "BLANKET", requiredQty: 10 }),
-        }),
+        makeEvent(
+          {
+            httpMethod: "PUT",
+            pathParameters: { shelterId: "SH_1" },
+            body: JSON.stringify({ category: "BLANKET", requiredQty: 10 }),
+          },
+          "SHELTER_MANAGER",
+          "MGR_1"
+        ),
         mockContext,
         () => {}
       );

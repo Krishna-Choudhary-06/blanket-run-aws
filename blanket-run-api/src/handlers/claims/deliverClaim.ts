@@ -1,20 +1,21 @@
 import type { APIGatewayProxyHandler } from "aws-lambda";
 import { deliverClaim } from "../../repositories/claimRepository";
+import { getAuthContext, requireRole } from "../../utils/auth";
 import {
+  authErrorResponse,
   badRequest,
   conflict,
   notFound,
   ok,
   serverError,
 } from "../../utils/response";
-import {
-  claimIdParamSchema,
-  getHeaderIgnoreCase,
-  volunteerIdHeaderSchema,
-} from "../../validators/schemas";
+import { claimIdParamSchema } from "../../validators/schemas";
 
 export const handler: APIGatewayProxyHandler = async (event) => {
   try {
+    const auth = getAuthContext(event);
+    requireRole(auth, ["VOLUNTEER"]);
+
     const claimIdResult = claimIdParamSchema.safeParse(
       event.pathParameters?.claimId ?? ""
     );
@@ -25,20 +26,7 @@ export const handler: APIGatewayProxyHandler = async (event) => {
       );
     }
 
-    const volunteerIdResult = volunteerIdHeaderSchema.safeParse(
-      getHeaderIgnoreCase(event.headers, "x-volunteer-id") ?? ""
-    );
-    if (!volunteerIdResult.success) {
-      return badRequest(
-        "Validation failed",
-        volunteerIdResult.error.flatten().formErrors
-      );
-    }
-
-    const result = await deliverClaim(
-      claimIdResult.data,
-      volunteerIdResult.data
-    );
+    const result = await deliverClaim(claimIdResult.data, auth.userId);
 
     switch (result.outcome) {
       case "UPDATED":
@@ -49,6 +37,10 @@ export const handler: APIGatewayProxyHandler = async (event) => {
         return conflict(result.message);
     }
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) {
+      return authRes;
+    }
     console.error("Error confirming claim delivery:", error);
     return serverError("Failed to confirm claim delivery");
   }

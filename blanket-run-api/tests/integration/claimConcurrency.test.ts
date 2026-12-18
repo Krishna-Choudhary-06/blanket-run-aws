@@ -32,7 +32,6 @@ function makeClaimEvent(
     body: JSON.stringify({ shelterId }),
     headers: {
       "Idempotency-Key": idempotencyKey,
-      "x-volunteer-id": volunteerId,
     },
     multiValueHeaders: {},
     httpMethod: "POST",
@@ -42,7 +41,16 @@ function makeClaimEvent(
     queryStringParameters: null,
     multiValueQueryStringParameters: null,
     stageVariables: null,
-    requestContext: {} as APIGatewayProxyEvent["requestContext"],
+    requestContext: {
+      authorizer: {
+        jwt: {
+          claims: {
+            sub: volunteerId,
+            "cognito:groups": ["VOLUNTEER"],
+          },
+        },
+      },
+    } as unknown as APIGatewayProxyEvent["requestContext"],
     resource: "",
   };
 }

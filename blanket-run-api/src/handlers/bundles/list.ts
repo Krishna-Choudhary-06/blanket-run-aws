@@ -1,10 +1,19 @@
 import type { APIGatewayProxyHandler } from "aws-lambda";
 import { listAvailableBundles } from "../../repositories/bundleRepository";
-import { badRequest, ok, serverError } from "../../utils/response";
+import { getAuthContext, requireRole } from "../../utils/auth";
+import {
+  authErrorResponse,
+  badRequest,
+  ok,
+  serverError,
+} from "../../utils/response";
 import { listBundlesQuerySchema } from "../../validators/schemas";
 
 export const handler: APIGatewayProxyHandler = async (event) => {
   try {
+    const auth = getAuthContext(event);
+    requireRole(auth, ["ADMIN", "VOLUNTEER", "SHELTER_MANAGER"]);
+
     const queryParams = event.queryStringParameters ?? {};
     const parsed = listBundlesQuerySchema.safeParse(queryParams);
 
@@ -25,6 +34,10 @@ export const handler: APIGatewayProxyHandler = async (event) => {
       count: bundles.length,
     });
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) {
+      return authRes;
+    }
     console.error("Error listing available bundles:", error);
     return serverError("Failed to list available bundles");
   }

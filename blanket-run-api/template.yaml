@@ -3,7 +3,13 @@ Transform: AWS::Serverless-2016-10-31
 Description: >
   blanket-run-api
 
-  SAM Template for Blanket Run API (Milestone M1: Data & Inventory)
+  SAM Template for Blanket Run API (M1-M4: DynamoDB, Atomic Claims, Lifecycle, Cognito JWT RBAC)
+
+Parameters:
+  FrontendUrl:
+    Type: String
+    Default: http://127.0.0.1:3000
+    Description: Deployed frontend origin allowed by API Gateway CORS
 
 Globals:
   Function:
@@ -74,14 +80,81 @@ Resources:
       StreamSpecification:
         StreamViewType: NEW_AND_OLD_IMAGES
 
-  BlanketRunApi:
-    Type: AWS::Serverless::Api
+  BlanketRunUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: BlanketRunUserPool
+      UsernameAttributes:
+        - email
+      AutoVerifiedAttributes:
+        - email
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+
+  BlanketRunUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: BlanketRunUserPoolClient
+      UserPoolId: !Ref BlanketRunUserPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+
+  AdminGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: ADMIN
+      UserPoolId: !Ref BlanketRunUserPool
+      Description: Blanket Run administrators
+
+  VolunteerGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: VOLUNTEER
+      UserPoolId: !Ref BlanketRunUserPool
+      Description: Blanket Run delivery volunteers
+
+  ShelterManagerGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: SHELTER_MANAGER
+      UserPoolId: !Ref BlanketRunUserPool
+      Description: Blanket Run shelter managers
+
+  BlanketRunHttpApi:
+    Type: AWS::Serverless::HttpApi
     Properties:
       StageName: Prod
-      Cors:
-        AllowMethods: "'GET,POST,PUT,DELETE,OPTIONS'"
-        AllowHeaders: "'Content-Type,Authorization,Idempotency-Key,x-volunteer-id,x-role'"
-        AllowOrigin: "'*'"
+      Auth:
+        DefaultAuthorizer: CognitoJwtAuthorizer
+        Authorizers:
+          CognitoJwtAuthorizer:
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Sub https://cognito-idp.${AWS::Region}.amazonaws.com/${BlanketRunUserPool}
+              audience:
+                - !Ref BlanketRunUserPoolClient
+      CorsConfiguration:
+        AllowOrigins:
+          - http://localhost:3000
+          - !Ref FrontendUrl
+        AllowHeaders:
+          - Authorization
+          - Content-Type
+          - Idempotency-Key
+        AllowMethods:
+          - GET
+          - POST
+          - PUT
+          - DELETE
+          - OPTIONS
 
   HealthFunction:
     Type: AWS::Serverless::Function
@@ -90,11 +163,13 @@ Resources:
       Handler: index.handler
       Events:
         Health:
-          Type: Api
+          Type: HttpApi
           Properties:
-            RestApiId: !Ref BlanketRunApi
+            ApiId: !Ref BlanketRunHttpApi
             Path: /health
             Method: get
+            Auth:
+              Authorizer: NONE
     Metadata:
       BuildMethod: esbuild
       BuildProperties:
@@ -114,9 +189,9 @@ Resources:
             TableName: !Ref BlanketRunTable
       Events:
         CreatePoint:
-          Type: Api
+          Type: HttpApi
           Properties:
-            RestApiId: !Ref BlanketRunApi
+            ApiId: !Ref BlanketRunHttpApi
             Path: /points
             Method: post
     Metadata:
@@ -138,9 +213,9 @@ Resources:
             TableName: !Ref BlanketRunTable
       Events:
         ListPoints:
-          Type: Api
+          Type: HttpApi
           Properties:
-            RestApiId: !Ref BlanketRunApi
+            ApiId: !Ref BlanketRunHttpApi
             Path: /points
             Method: get
     Metadata:
@@ -162,9 +237,9 @@ Resources:
             TableName: !Ref BlanketRunTable
       Events:
         CreateBundle:
-          Type: Api
+          Type: HttpApi
           Properties:
-            RestApiId: !Ref BlanketRunApi
+            ApiId: !Ref BlanketRunHttpApi
             Path: /bundles
             Method: post
     Metadata:
@@ -186,9 +261,9 @@ Resources:
             TableName: !Ref BlanketRunTable
       Events:
         ListBundles:
-          Type: Api
+          Type: HttpApi
           Properties:
-            RestApiId: !Ref BlanketRunApi
+            ApiId: !Ref BlanketRunHttpApi
             Path: /bundles
             Method: get
     Metadata:
@@ -210,9 +285,9 @@ Resources:
             TableName: !Ref BlanketRunTable
       Events:
         GetBundle:
-          Type: Api
+          Type: HttpApi
           Properties:
-            RestApiId: !Ref BlanketRunApi
+            ApiId: !Ref BlanketRunHttpApi
             Path: /bundles/{bundleId}
             Method: get
     Metadata:
@@ -234,9 +309,9 @@ Resources:
             TableName: !Ref BlanketRunTable
       Events:
         ListShelters:
-          Type: Api
+          Type: HttpApi
           Properties:
-            RestApiId: !Ref BlanketRunApi
+            ApiId: !Ref BlanketRunHttpApi
             Path: /shelters
             Method: get
     Metadata:
@@ -264,9 +339,9 @@ Resources:
               Resource: !GetAtt BlanketRunTable.Arn
       Events:
         ClaimBundle:
-          Type: Api
+          Type: HttpApi
           Properties:
-            RestApiId: !Ref BlanketRunApi
+            ApiId: !Ref BlanketRunHttpApi
             Path: /bundles/{bundleId}/claim
             Method: post
     Metadata:
@@ -291,9 +366,9 @@ Resources:
               Resource: !Sub "${BlanketRunTable.Arn}/index/GSI2"
       Events:
         GetMyClaims:
-          Type: Api
+          Type: HttpApi
           Properties:
-            RestApiId: !Ref BlanketRunApi
+            ApiId: !Ref BlanketRunHttpApi
             Path: /volunteers/me/claims
             Method: get
     Metadata:
@@ -319,9 +394,9 @@ Resources:
               Resource: !GetAtt BlanketRunTable.Arn
       Events:
         PickupClaim:
-          Type: Api
+          Type: HttpApi
           Properties:
-            RestApiId: !Ref BlanketRunApi
+            ApiId: !Ref BlanketRunHttpApi
             Path: /claims/{claimId}/pickup
             Method: post
     Metadata:
@@ -348,9 +423,9 @@ Resources:
               Resource: !GetAtt BlanketRunTable.Arn
       Events:
         DeliverClaim:
-          Type: Api
+          Type: HttpApi
           Properties:
-            RestApiId: !Ref BlanketRunApi
+            ApiId: !Ref BlanketRunHttpApi
             Path: /claims/{claimId}/deliver
             Method: post
     Metadata:
@@ -376,9 +451,9 @@ Resources:
               Resource: !GetAtt BlanketRunTable.Arn
       Events:
         UpdateShelterNeed:
-          Type: Api
+          Type: HttpApi
           Properties:
-            RestApiId: !Ref BlanketRunApi
+            ApiId: !Ref BlanketRunHttpApi
             Path: /shelters/{shelterId}/needs
             Method: put
     Metadata:
@@ -423,12 +498,21 @@ Resources:
           - src/handlers/claims/expireClaims.ts
 
 Outputs:
+  ApiUrl:
+    Description: "HTTP API endpoint URL for Prod stage"
+    Value: !Sub "https://${BlanketRunHttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/Prod"
   BlanketRunApiUrl:
     Description: "API Gateway endpoint URL for Prod stage"
-    Value: !Sub "https://${BlanketRunApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/Prod/"
+    Value: !Sub "https://${BlanketRunHttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/Prod/"
   HealthEndpoint:
     Description: "Health check endpoint URL"
-    Value: !Sub "https://${BlanketRunApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/Prod/health"
+    Value: !Sub "https://${BlanketRunHttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/Prod/health"
+  UserPoolId:
+    Description: "Cognito User Pool ID"
+    Value: !Ref BlanketRunUserPool
+  UserPoolClientId:
+    Description: "Cognito User Pool App Client ID"
+    Value: !Ref BlanketRunUserPoolClient
   HealthFunctionArn:
     Description: "Health Lambda Function ARN"
     Value: !GetAtt HealthFunction.Arn

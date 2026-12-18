@@ -1,6 +1,8 @@
 import type { APIGatewayProxyHandler } from "aws-lambda";
 import { claimBundleAtomically } from "../../repositories/claimRepository";
+import { getAuthContext, requireRole } from "../../utils/auth";
 import {
+  authErrorResponse,
   badRequest,
   conflict,
   created,
@@ -17,6 +19,9 @@ import {
 
 export const handler: APIGatewayProxyHandler = async (event) => {
   try {
+    const auth = getAuthContext(event);
+    requireRole(auth, ["VOLUNTEER"]);
+
     const parsedBody = parseJsonBody(event.body, claimBundleBodySchema);
     if (!parsedBody.success) {
       return badRequest(parsedBody.message, parsedBody.details);
@@ -27,8 +32,7 @@ export const handler: APIGatewayProxyHandler = async (event) => {
       shelterId: parsedBody.data.shelterId,
       idempotencyKey:
         getHeaderIgnoreCase(event.headers, "Idempotency-Key") ?? "",
-      volunteerId:
-        getHeaderIgnoreCase(event.headers, "x-volunteer-id") ?? "",
+      volunteerId: auth.userId,
     };
 
     const validated = claimBundleSchema.safeParse(rawInput);
@@ -52,6 +56,10 @@ export const handler: APIGatewayProxyHandler = async (event) => {
         return conflict(result.message);
     }
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) {
+      return authRes;
+    }
     console.error("Error claiming donation bundle:", error);
     return serverError("Failed to claim donation bundle");
   }

@@ -1,14 +1,11 @@
 # Blanket Run — Next Tasks
 
-## Immediate (Deploy & Verify M2 + M3)
+## Immediate (Deploy & Verify M4)
 
-1. Build and deploy M2 + M3 from `blanket-run-api/`:
+1. Build and deploy M4 from `blanket-run-api/`:
    - `sam build && sam deploy`
-2. Run M2 concurrency and M3 lifecycle/expiration integration tests against live AWS DynamoDB:
-   - `RUN_INTEGRATION_TESTS=true TABLE_NAME=BlanketRunTable AWS_REGION=ap-southeast-2 npm run test:integration`
-
-## Milestone M4: Authentication & Authorization (Next)
-
-1. Add Amazon Cognito User Pool and User Pool Client to `blanket-run-api/template.yaml`.
-2. Wire Cognito authorizer to `BlanketRunApi` and replace temporary `x-volunteer-id` / `x-role` headers with verified JWT claims.
-3. Enforce role-based access control (`ADMIN`, `VOLUNTEER`, `SHELTER_MANAGER`) in backend handlers.
+2. Seed the 3 demo Cognito users (`admin@blanketrun.dev`, `volunteer@blanketrun.dev`, `shelter@blanketrun.dev`):
+   - `USER_POOL_ID=<UserPoolId> AWS_REGION=ap-southeast-2 ./scripts/seed-users.sh`
+3. Configure `apps/web/.env.local` with `ApiUrl`, `UserPoolId`, `UserPoolClientId`, and `AWS_REGION`, then run:
+   - `cd apps/web && npm run dev`
+4. Verify end-to-end login and role-based flows for `/admin`, `/volunteer`, and `/shelter`.

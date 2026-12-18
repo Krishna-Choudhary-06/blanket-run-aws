@@ -1,6 +1,8 @@
 import type { APIGatewayProxyHandler } from "aws-lambda";
 import { updateShelterNeed } from "../../repositories/shelterRepository";
+import { getAuthContext, requireRole } from "../../utils/auth";
 import {
+  authErrorResponse,
   badRequest,
   conflict,
   notFound,
@@ -15,6 +17,9 @@ import {
 
 export const handler: APIGatewayProxyHandler = async (event) => {
   try {
+    const auth = getAuthContext(event);
+    requireRole(auth, ["SHELTER_MANAGER", "ADMIN"]);
+
     const shelterIdResult = shelterIdParamSchema.safeParse(
       event.pathParameters?.shelterId ?? ""
     );
@@ -45,6 +50,10 @@ export const handler: APIGatewayProxyHandler = async (event) => {
         return conflict(result.message);
     }
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) {
+      return authRes;
+    }
     console.error("Error updating shelter need:", error);
     return serverError("Failed to update shelter need");
   }

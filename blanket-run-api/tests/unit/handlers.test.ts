@@ -33,7 +33,17 @@ function makeEvent(
     queryStringParameters: null,
     multiValueQueryStringParameters: null,
     stageVariables: null,
-    requestContext: {} as APIGatewayProxyEvent["requestContext"],
+    requestContext: {
+      authorizer: {
+        jwt: {
+          claims: {
+            sub: "admin-1",
+            email: "admin@blanketrun.dev",
+            "cognito:groups": ["ADMIN"],
+          },
+        },
+      },
+    } as unknown as APIGatewayProxyEvent["requestContext"],
     resource: "",
     ...overrides,
   };

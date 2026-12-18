@@ -1,7 +1,9 @@
 import type { APIGatewayProxyHandler } from "aws-lambda";
 import { createBundle } from "../../repositories/bundleRepository";
 import { getPointById } from "../../repositories/pointRepository";
+import { getAuthContext, requireRole } from "../../utils/auth";
 import {
+  authErrorResponse,
   badRequest,
   conflict,
   created,
@@ -12,6 +14,9 @@ import { createBundleSchema, parseJsonBody } from "../../validators/schemas";
 
 export const handler: APIGatewayProxyHandler = async (event) => {
   try {
+    const auth = getAuthContext(event);
+    requireRole(auth, ["ADMIN"]);
+
     const parsed = parseJsonBody(event.body, createBundleSchema);
     if (!parsed.success) {
       return badRequest(parsed.message, parsed.details);
@@ -33,6 +38,10 @@ export const handler: APIGatewayProxyHandler = async (event) => {
     const bundle = await createBundle(parsed.data);
     return created(bundle);
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) {
+      return authRes;
+    }
     if (
       error instanceof Error &&
       error.name === "ConditionalCheckFailedException"

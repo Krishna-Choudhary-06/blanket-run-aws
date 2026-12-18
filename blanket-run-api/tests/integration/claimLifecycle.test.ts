@@ -31,7 +31,9 @@ const runIntegration = process.env.RUN_INTEGRATION_TESTS === "true";
 const mockContext = {} as Context;
 
 function makeEvent(
-  overrides: Partial<APIGatewayProxyEvent> = {}
+  overrides: Partial<APIGatewayProxyEvent> = {},
+  role: "VOLUNTEER" | "SHELTER_MANAGER" | "ADMIN" = "VOLUNTEER",
+  userId = "IT_M3_USER"
 ): APIGatewayProxyEvent {
   return {
     body: null,
@@ -44,7 +46,16 @@ function makeEvent(
     queryStringParameters: null,
     multiValueQueryStringParameters: null,
     stageVariables: null,
-    requestContext: {} as APIGatewayProxyEvent["requestContext"],
+    requestContext: {
+      authorizer: {
+        jwt: {
+          claims: {
+            sub: userId,
+            "cognito:groups": [role],
+          },
+        },
+      },
+    } as unknown as APIGatewayProxyEvent["requestContext"],
     resource: "",
     ...overrides,
   };
@@ -136,15 +147,18 @@ describe.skipIf(!runIntegration)(
       // 1. Volunteer A claims bundle 1
       const idempKey1 = `idem-m3-1-${runId}`;
       const claimRes = await claimBundleHandler(
-        makeEvent({
-          httpMethod: "POST",
-          pathParameters: { bundleId: bundle1Id },
-          headers: {
-            "Idempotency-Key": idempKey1,
-            "x-volunteer-id": volunteerA,
+        makeEvent(
+          {
+            httpMethod: "POST",
+            pathParameters: { bundleId: bundle1Id },
+            headers: {
+              "Idempotency-Key": idempKey1,
+            },
+            body: JSON.stringify({ shelterId }),
           },
-          body: JSON.stringify({ shelterId }),
-        }),
+          "VOLUNTEER",
+          volunteerA
+        ),
         mockContext,
         () => {}
       );
@@ -160,10 +174,7 @@ describe.skipIf(!runIntegration)(
 
       // 2. Volunteer A sees only their claim, Volunteer B sees none
       const listARes = await listMyClaimsHandler(
-        makeEvent({
-          httpMethod: "GET",
-          headers: { "x-volunteer-id": volunteerA },
-        }),
+        makeEvent({ httpMethod: "GET" }, "VOLUNTEER", volunteerA),
         mockContext,
         () => {}
       );
@@ -172,10 +183,7 @@ describe.skipIf(!runIntegration)(
       expect(claimsA.some((c: { claimId: string }) => c.claimId === claimId)).toBe(true);
 
       const listBRes = await listMyClaimsHandler(
-        makeEvent({
-          httpMethod: "GET",
-          headers: { "x-volunteer-id": volunteerB },
-        }),
+        makeEvent({ httpMethod: "GET" }, "VOLUNTEER", volunteerB),
         mockContext,
         () => {}
       );
@@ -184,11 +192,14 @@ describe.skipIf(!runIntegration)(
 
       // 3. Volunteer B cannot pick up Volunteer A's claim (409)
       const wrongPickup = await pickupClaimHandler(
-        makeEvent({
-          httpMethod: "POST",
-          pathParameters: { claimId },
-          headers: { "x-volunteer-id": volunteerB },
-        }),
+        makeEvent(
+          {
+            httpMethod: "POST",
+            pathParameters: { claimId },
+          },
+          "VOLUNTEER",
+          volunteerB
+        ),
         mockContext,
         () => {}
       );
@@ -196,11 +207,14 @@ describe.skipIf(!runIntegration)(
 
       // 4. Volunteer A confirms pickup (200), duplicate pickup returns 409
       const pickupRes = await pickupClaimHandler(
-        makeEvent({
-          httpMethod: "POST",
-          pathParameters: { claimId },
-          headers: { "x-volunteer-id": volunteerA },
-        }),
+        makeEvent(
+          {
+            httpMethod: "POST",
+            pathParameters: { claimId },
+          },
+          "VOLUNTEER",
+          volunteerA
+        ),
         mockContext,
         () => {}
       );
@@ -210,11 +224,14 @@ describe.skipIf(!runIntegration)(
       );
 
       const dupPickup = await pickupClaimHandler(
-        makeEvent({
-          httpMethod: "POST",
-          pathParameters: { claimId },
-          headers: { "x-volunteer-id": volunteerA },
-        }),
+        makeEvent(
+          {
+            httpMethod: "POST",
+            pathParameters: { claimId },
+          },
+          "VOLUNTEER",
+          volunteerA
+        ),
         mockContext,
         () => {}
       );
@@ -222,11 +239,14 @@ describe.skipIf(!runIntegration)(
 
       // 5. Volunteer A confirms delivery (200), duplicate delivery returns 409
       const deliverRes = await deliverClaimHandler(
-        makeEvent({
-          httpMethod: "POST",
-          pathParameters: { claimId },
-          headers: { "x-volunteer-id": volunteerA },
-        }),
+        makeEvent(
+          {
+            httpMethod: "POST",
+            pathParameters: { claimId },
+          },
+          "VOLUNTEER",
+          volunteerA
+        ),
         mockContext,
         () => {}
       );
@@ -236,11 +256,14 @@ describe.skipIf(!runIntegration)(
       );
 
       const dupDeliver = await deliverClaimHandler(
-        makeEvent({
-          httpMethod: "POST",
-          pathParameters: { claimId },
-          headers: { "x-volunteer-id": volunteerA },
-        }),
+        makeEvent(
+          {
+            httpMethod: "POST",
+            pathParameters: { claimId },
+          },
+          "VOLUNTEER",
+          volunteerA
+        ),
         mockContext,
         () => {}
       );
@@ -252,28 +275,36 @@ describe.skipIf(!runIntegration)(
 
       // 6. Shelter need update: reducing below deliveredQty (5) fails with 409, valid update succeeds with 200
       const invalidNeedUpdate = await updateNeedHandler(
-        makeEvent({
-          httpMethod: "PUT",
-          pathParameters: { shelterId },
-          body: JSON.stringify({
-            category: BundleCategory.BLANKET,
-            requiredQty: 3,
-          }),
-        }),
+        makeEvent(
+          {
+            httpMethod: "PUT",
+            pathParameters: { shelterId },
+            body: JSON.stringify({
+              category: BundleCategory.BLANKET,
+              requiredQty: 3,
+            }),
+          },
+          "SHELTER_MANAGER",
+          "IT_M3_MGR"
+        ),
         mockContext,
         () => {}
       );
       expect(invalidNeedUpdate?.statusCode).toBe(409);
 
       const validNeedUpdate = await updateNeedHandler(
-        makeEvent({
-          httpMethod: "PUT",
-          pathParameters: { shelterId },
-          body: JSON.stringify({
-            category: BundleCategory.BLANKET,
-            requiredQty: 30,
-          }),
-        }),
+        makeEvent(
+          {
+            httpMethod: "PUT",
+            pathParameters: { shelterId },
+            body: JSON.stringify({
+              category: BundleCategory.BLANKET,
+              requiredQty: 30,
+            }),
+          },
+          "SHELTER_MANAGER",
+          "IT_M3_MGR"
+        ),
         mockContext,
         () => {}
       );
@@ -284,15 +315,18 @@ describe.skipIf(!runIntegration)(
     it("expires overdue claim, restores bundle GSI1, decrements reservedQty, and is idempotent on second run", async () => {
       const idempKey2 = `idem-m3-2-${runId}`;
       const claimRes = await claimBundleHandler(
-        makeEvent({
-          httpMethod: "POST",
-          pathParameters: { bundleId: bundle2Id },
-          headers: {
-            "Idempotency-Key": idempKey2,
-            "x-volunteer-id": volunteerA,
+        makeEvent(
+          {
+            httpMethod: "POST",
+            pathParameters: { bundleId: bundle2Id },
+            headers: {
+              "Idempotency-Key": idempKey2,
+            },
+            body: JSON.stringify({ shelterId }),
           },
-          body: JSON.stringify({ shelterId }),
-        }),
+          "VOLUNTEER",
+          volunteerA
+        ),
         mockContext,
         () => {}
       );
