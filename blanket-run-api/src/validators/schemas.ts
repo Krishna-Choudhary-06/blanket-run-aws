@@ -50,6 +50,49 @@ export const bundleIdParamSchema = z
   .trim()
   .min(1, "bundleId path parameter is required");
 
+export const claimBundleBodySchema = z.object({
+  shelterId: z.string().trim().min(1, "shelterId is required"),
+});
+
+export type ClaimBundleBodyInput = z.infer<typeof claimBundleBodySchema>;
+
+export const idempotencyKeySchema = z
+  .string()
+  .trim()
+  .min(1, "Idempotency-Key header is required")
+  .max(128, "Idempotency-Key header must be at most 128 characters");
+
+export const volunteerIdHeaderSchema = z
+  .string()
+  .trim()
+  .min(1, "x-volunteer-id header is required")
+  .max(128, "x-volunteer-id header must be at most 128 characters");
+
+export const claimBundleSchema = z.object({
+  bundleId: bundleIdParamSchema,
+  shelterId: z.string().trim().min(1, "shelterId is required"),
+  idempotencyKey: idempotencyKeySchema,
+  volunteerId: volunteerIdHeaderSchema,
+});
+
+export type ClaimBundleInput = z.infer<typeof claimBundleSchema>;
+
+export function getHeaderIgnoreCase(
+  headers: Record<string, string | undefined> | null | undefined,
+  headerName: string
+): string | undefined {
+  if (!headers) {
+    return undefined;
+  }
+  const target = headerName.toLowerCase();
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === target) {
+      return value;
+    }
+  }
+  return undefined;
+}
+
 export function parseJsonBody<T>(
   rawBody: string | null,
   schema: z.ZodType<T>

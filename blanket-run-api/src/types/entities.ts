@@ -15,6 +15,14 @@ export enum BundleStatus {
   CANCELLED = "CANCELLED",
 }
 
+export enum ClaimStatus {
+  CLAIMED = "CLAIMED",
+  PICKED_UP = "PICKED_UP",
+  DELIVERED = "DELIVERED",
+  EXPIRED = "EXPIRED",
+  CANCELLED = "CANCELLED",
+}
+
 export type ActiveStatus = "ACTIVE" | "INACTIVE";
 
 export interface CollectionPoint {
@@ -92,6 +100,56 @@ export interface ShelterWithNeeds extends Shelter {
   needs: ShelterNeed[];
 }
 
+export interface Claim {
+  claimId: string;
+  bundleId: string;
+  pointId: string;
+  shelterId: string;
+  volunteerId: string;
+  category: BundleCategory;
+  quantity: number;
+  status: ClaimStatus;
+  createdAt: string;
+  updatedAt: string;
+  expiresAt: number;
+}
+
+export interface ClaimItem extends Claim {
+  PK: `CLAIM#${string}`;
+  SK: "META";
+  GSI2PK: `VOLUNTEER#${string}`;
+  GSI2SK: `CLAIM#${string}#${string}`;
+  GSI3PK: `SHELTER#${string}`;
+  GSI3SK: `STATUS#${ClaimStatus}#${number}#${string}`;
+  entityType: "CLAIM";
+}
+
+export interface ClaimBundleResponse {
+  claimId: string;
+  bundleId: string;
+  shelterId: string;
+  status: ClaimStatus;
+  expiresAt: number;
+  idempotentRetry?: boolean;
+}
+
+export interface IdempotencyRecord {
+  claimId: string;
+  bundleId: string;
+  shelterId: string;
+  requestHash: string;
+  status: ClaimStatus;
+  responseSnapshot: string;
+  createdAt: string;
+  expiresAt: number;
+}
+
+export interface IdempotencyRecordItem extends IdempotencyRecord {
+  PK: `IDEMPOTENCY#${string}#${string}`;
+  SK: "META";
+  entityType: "IDEMPOTENCY";
+}
+
 export const KeyBuilder = {
   pointPK: (pointId: string): `POINT#${string}` => `POINT#${pointId}`,
   metaSK: (): "META" => "META",
@@ -112,4 +170,24 @@ export const KeyBuilder = {
     `SHELTER#${shelterId}`,
   shelterNeedSK: (category: BundleCategory): `NEED#${BundleCategory}` =>
     `NEED#${category}`,
+  claimPK: (claimId: string): `CLAIM#${string}` => `CLAIM#${claimId}`,
+  claimGSI2PK: (volunteerId: string): `VOLUNTEER#${string}` =>
+    `VOLUNTEER#${volunteerId}`,
+  claimGSI2SK: (
+    createdAt: string,
+    claimId: string
+  ): `CLAIM#${string}#${string}` => `CLAIM#${createdAt}#${claimId}`,
+  claimGSI3PK: (shelterId: string): `SHELTER#${string}` =>
+    `SHELTER#${shelterId}`,
+  claimGSI3SK: (
+    status: ClaimStatus,
+    expiresAt: number,
+    claimId: string
+  ): `STATUS#${ClaimStatus}#${number}#${string}` =>
+    `STATUS#${status}#${expiresAt}#${claimId}`,
+  idempotencyPK: (
+    volunteerId: string,
+    idempotencyKey: string
+  ): `IDEMPOTENCY#${string}#${string}` =>
+    `IDEMPOTENCY#${volunteerId}#${idempotencyKey}`,
 } as const;
