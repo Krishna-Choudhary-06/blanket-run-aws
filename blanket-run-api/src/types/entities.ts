@@ -109,6 +109,8 @@ export interface Claim {
   category: BundleCategory;
   quantity: number;
   status: ClaimStatus;
+  pickedUpAt?: string;
+  deliveredAt?: string;
   createdAt: string;
   updatedAt: string;
   expiresAt: number;

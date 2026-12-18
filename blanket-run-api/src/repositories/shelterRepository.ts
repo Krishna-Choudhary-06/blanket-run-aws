@@ -1,9 +1,12 @@
 import crypto from "node:crypto";
+import { ConditionalCheckFailedException } from "@aws-sdk/client-dynamodb";
 import {
+  GetCommand,
   PutCommand,
   QueryCommand,
   ScanCommand,
   type ScanCommandInput,
+  UpdateCommand,
 } from "@aws-sdk/lib-dynamodb";
 import {
   type ActiveStatus,
@@ -181,4 +184,122 @@ export async function listSheltersWithNeeds(): Promise<ShelterWithNeeds[]> {
     ...shelter,
     needs: needsMap.get(shelter.shelterId) ?? [],
   }));
+}
+
+export async function listShelterIds(): Promise<string[]> {
+  const client = getDynamoDBDocumentClient();
+  const tableName = getTableName();
+  const shelterIds: string[] = [];
+  let exclusiveStartKey: Record<string, unknown> | undefined;
+
+  do {
+    const result = await client.send(
+      new ScanCommand({
+        TableName: tableName,
+        FilterExpression: "begins_with(PK, :pkPrefix) AND SK = :metaSk",
+        ExpressionAttributeValues: {
+          ":pkPrefix": "SHELTER#",
+          ":metaSk": KeyBuilder.metaSK(),
+        },
+        ProjectionExpression: "shelterId",
+        ExclusiveStartKey: exclusiveStartKey,
+      })
+    );
+
+    for (const item of result.Items ?? []) {
+      if (typeof item.shelterId === "string") {
+        shelterIds.push(item.shelterId);
+      }
+    }
+
+    exclusiveStartKey = result.LastEvaluatedKey;
+  } while (exclusiveStartKey);
+
+  return shelterIds;
+}
+
+export type UpdateShelterNeedOutcome =
+  | { outcome: "UPDATED"; data: ShelterNeed }
+  | { outcome: "NOT_FOUND"; message: string }
+  | { outcome: "CONFLICT"; message: string };
+
+export async function updateShelterNeed(
+  shelterId: string,
+  category: BundleCategory,
+  requiredQty: number
+): Promise<UpdateShelterNeedOutcome> {
+  const client = getDynamoDBDocumentClient();
+  const tableName = getTableName();
+
+  const existing = await client.send(
+    new GetCommand({
+      TableName: tableName,
+      Key: {
+        PK: KeyBuilder.shelterPK(shelterId),
+        SK: KeyBuilder.shelterNeedSK(category),
+      },
+    })
+  );
+
+  const need = existing?.Item as ShelterNeedItem | undefined;
+  if (!need) {
+    return {
+      outcome: "NOT_FOUND",
+      message: `Shelter need for '${shelterId}' and category '${category}' not found`,
+    };
+  }
+
+  const usedQty = need.reservedQty + need.deliveredQty;
+  if (requiredQty < usedQty) {
+    return {
+      outcome: "CONFLICT",
+      message: `Cannot reduce requiredQty (${requiredQty}) below reservedQty + deliveredQty (${usedQty})`,
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+
+  try {
+    const updated = await client.send(
+      new UpdateCommand({
+        TableName: tableName,
+        Key: {
+          PK: KeyBuilder.shelterPK(shelterId),
+          SK: KeyBuilder.shelterNeedSK(category),
+        },
+        UpdateExpression:
+          "SET requiredQty = :newRequired, #version = #version + :one, updatedAt = :now",
+        ConditionExpression:
+          "attribute_exists(PK) AND #version = :expectedVersion",
+        ExpressionAttributeNames: {
+          "#version": "version",
+        },
+        ExpressionAttributeValues: {
+          ":newRequired": requiredQty,
+          ":one": 1,
+          ":now": nowIso,
+          ":expectedVersion": need.version,
+        },
+        ReturnValues: "ALL_NEW",
+      })
+    );
+
+    return {
+      outcome: "UPDATED",
+      data: toShelterNeed(updated.Attributes as ShelterNeedItem),
+    };
+  } catch (error) {
+    if (
+      error instanceof ConditionalCheckFailedException ||
+      (error instanceof Error &&
+        error.name === "ConditionalCheckFailedException")
+    ) {
+      return {
+        outcome: "CONFLICT",
+        message: "Shelter need was modified concurrently; please retry",
+      };
+    }
+
+    throw error;
+  }
 }

@@ -77,6 +77,30 @@ export const claimBundleSchema = z.object({
 
 export type ClaimBundleInput = z.infer<typeof claimBundleSchema>;
 
+export const claimIdParamSchema = z
+  .string()
+  .trim()
+  .min(1, "claimId path parameter is required");
+
+export const shelterIdParamSchema = z
+  .string()
+  .trim()
+  .min(1, "shelterId path parameter is required");
+
+export const updateShelterNeedBodySchema = z.object({
+  category: z.nativeEnum(BundleCategory, {
+    message: `category must be one of: ${Object.values(BundleCategory).join(", ")}`,
+  }),
+  requiredQty: z
+    .number()
+    .int("requiredQty must be an integer")
+    .min(0, "requiredQty must be 0 or greater"),
+});
+
+export type UpdateShelterNeedBodyInput = z.infer<
+  typeof updateShelterNeedBodySchema
+>;
+
 export function getHeaderIgnoreCase(
   headers: Record<string, string | undefined> | null | undefined,
   headerName: string

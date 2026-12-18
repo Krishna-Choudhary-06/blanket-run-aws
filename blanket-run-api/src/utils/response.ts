@@ -3,7 +3,8 @@ import type { APIGatewayProxyResult } from "aws-lambda";
 const CORS_HEADERS: Record<string, string> = {
   "Content-Type": "application/json",
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "Content-Type,Authorization,Idempotency-Key",
+  "Access-Control-Allow-Headers":
+    "Content-Type,Authorization,Idempotency-Key,x-volunteer-id,x-role",
   "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
 };
 

@@ -1,8 +1,17 @@
 import crypto from "node:crypto";
-import { TransactionCanceledException } from "@aws-sdk/client-dynamodb";
-import { GetCommand, TransactWriteCommand } from "@aws-sdk/lib-dynamodb";
+import {
+  ConditionalCheckFailedException,
+  TransactionCanceledException,
+} from "@aws-sdk/client-dynamodb";
+import {
+  GetCommand,
+  QueryCommand,
+  TransactWriteCommand,
+  UpdateCommand,
+} from "@aws-sdk/lib-dynamodb";
 import {
   BundleStatus,
+  type Claim,
   type ClaimBundleResponse,
   type ClaimItem,
   ClaimStatus,
@@ -14,6 +23,7 @@ import {
 } from "../types/entities";
 import { getDynamoDBDocumentClient, getTableName } from "../utils/dynamodb";
 import type { ClaimBundleInput } from "../validators/schemas";
+import { listShelterIds } from "./shelterRepository";
 
 const CLAIM_EXPIRATION_SECONDS = 20 * 60;
 const IDEMPOTENCY_TTL_SECONDS = 24 * 60 * 60;
@@ -340,4 +350,449 @@ export async function claimBundleAtomically(
 
     throw error;
   }
+}
+
+function toClaim(item: ClaimItem): Claim {
+  return {
+    claimId: item.claimId,
+    bundleId: item.bundleId,
+    pointId: item.pointId,
+    shelterId: item.shelterId,
+    volunteerId: item.volunteerId,
+    category: item.category,
+    quantity: item.quantity,
+    status: item.status,
+    ...(item.pickedUpAt ? { pickedUpAt: item.pickedUpAt } : {}),
+    ...(item.deliveredAt ? { deliveredAt: item.deliveredAt } : {}),
+    createdAt: item.createdAt,
+    updatedAt: item.updatedAt,
+    expiresAt: item.expiresAt,
+  };
+}
+
+export async function listVolunteerClaims(
+  volunteerId: string
+): Promise<Claim[]> {
+  const client = getDynamoDBDocumentClient();
+  const tableName = getTableName();
+  const claims: Claim[] = [];
+  let exclusiveStartKey: Record<string, unknown> | undefined;
+
+  do {
+    const result = await client.send(
+      new QueryCommand({
+        TableName: tableName,
+        IndexName: "GSI2",
+        KeyConditionExpression: "GSI2PK = :gsi2pk",
+        ExpressionAttributeValues: {
+          ":gsi2pk": KeyBuilder.claimGSI2PK(volunteerId),
+        },
+        ScanIndexForward: false,
+        ExclusiveStartKey: exclusiveStartKey,
+      })
+    );
+
+    for (const raw of result.Items ?? []) {
+      claims.push(toClaim(raw as ClaimItem));
+    }
+
+    exclusiveStartKey = result.LastEvaluatedKey;
+  } while (exclusiveStartKey);
+
+  return claims;
+}
+
+export type ClaimTransitionOutcome =
+  | { outcome: "UPDATED"; data: Claim }
+  | { outcome: "NOT_FOUND"; message: string }
+  | { outcome: "CONFLICT"; message: string };
+
+export async function pickupClaim(
+  claimId: string,
+  volunteerId: string
+): Promise<ClaimTransitionOutcome> {
+  const client = getDynamoDBDocumentClient();
+  const tableName = getTableName();
+  const nowDate = new Date();
+  const nowIso = nowDate.toISOString();
+  const nowEpoch = Math.floor(nowDate.getTime() / 1000);
+
+  try {
+    const result = await client.send(
+      new UpdateCommand({
+        TableName: tableName,
+        Key: {
+          PK: KeyBuilder.claimPK(claimId),
+          SK: KeyBuilder.metaSK(),
+        },
+        UpdateExpression:
+          "SET #status = :pickedUp, pickedUpAt = :now, updatedAt = :now, GSI3SK = :newGsi3Sk",
+        ConditionExpression:
+          "attribute_exists(PK) AND #status = :claimed AND volunteerId = :volunteerId",
+        ExpressionAttributeNames: {
+          "#status": "status",
+        },
+        ExpressionAttributeValues: {
+          ":pickedUp": ClaimStatus.PICKED_UP,
+          ":claimed": ClaimStatus.CLAIMED,
+          ":volunteerId": volunteerId,
+          ":now": nowIso,
+          ":newGsi3Sk": KeyBuilder.claimGSI3SK(
+            ClaimStatus.PICKED_UP,
+            nowEpoch,
+            claimId
+          ),
+        },
+        ReturnValues: "ALL_NEW",
+      })
+    );
+
+    return {
+      outcome: "UPDATED",
+      data: toClaim(result.Attributes as ClaimItem),
+    };
+  } catch (error) {
+    if (
+      error instanceof ConditionalCheckFailedException ||
+      (error instanceof Error &&
+        error.name === "ConditionalCheckFailedException")
+    ) {
+      const existing = await client.send(
+        new GetCommand({
+          TableName: tableName,
+          Key: {
+            PK: KeyBuilder.claimPK(claimId),
+            SK: KeyBuilder.metaSK(),
+          },
+        })
+      );
+
+      const claim = existing?.Item as ClaimItem | undefined;
+      if (!claim) {
+        return {
+          outcome: "NOT_FOUND",
+          message: `Claim '${claimId}' not found`,
+        };
+      }
+
+      if (claim.volunteerId !== volunteerId) {
+        return {
+          outcome: "CONFLICT",
+          message: "Claim belongs to another volunteer",
+        };
+      }
+
+      return {
+        outcome: "CONFLICT",
+        message: `Claim cannot be picked up from status '${claim.status}'`,
+      };
+    }
+
+    throw error;
+  }
+}
+
+export async function deliverClaim(
+  claimId: string,
+  volunteerId: string
+): Promise<ClaimTransitionOutcome> {
+  const client = getDynamoDBDocumentClient();
+  const tableName = getTableName();
+
+  const existing = await client.send(
+    new GetCommand({
+      TableName: tableName,
+      Key: {
+        PK: KeyBuilder.claimPK(claimId),
+        SK: KeyBuilder.metaSK(),
+      },
+    })
+  );
+
+  const claim = existing?.Item as ClaimItem | undefined;
+  if (!claim) {
+    return {
+      outcome: "NOT_FOUND",
+      message: `Claim '${claimId}' not found`,
+    };
+  }
+
+  if (claim.volunteerId !== volunteerId) {
+    return {
+      outcome: "CONFLICT",
+      message: "Claim belongs to another volunteer",
+    };
+  }
+
+  if (claim.status !== ClaimStatus.PICKED_UP) {
+    return {
+      outcome: "CONFLICT",
+      message: `Claim cannot be delivered from status '${claim.status}'`,
+    };
+  }
+
+  const nowDate = new Date();
+  const nowIso = nowDate.toISOString();
+  const nowEpoch = Math.floor(nowDate.getTime() / 1000);
+
+  try {
+    await client.send(
+      new TransactWriteCommand({
+        TransactItems: [
+          {
+            Update: {
+              TableName: tableName,
+              Key: {
+                PK: KeyBuilder.claimPK(claimId),
+                SK: KeyBuilder.metaSK(),
+              },
+              UpdateExpression:
+                "SET #status = :delivered, deliveredAt = :now, updatedAt = :now, GSI3SK = :newGsi3Sk",
+              ConditionExpression:
+                "attribute_exists(PK) AND #status = :pickedUp AND volunteerId = :volunteerId",
+              ExpressionAttributeNames: {
+                "#status": "status",
+              },
+              ExpressionAttributeValues: {
+                ":delivered": ClaimStatus.DELIVERED,
+                ":pickedUp": ClaimStatus.PICKED_UP,
+                ":volunteerId": volunteerId,
+                ":now": nowIso,
+                ":newGsi3Sk": KeyBuilder.claimGSI3SK(
+                  ClaimStatus.DELIVERED,
+                  nowEpoch,
+                  claimId
+                ),
+              },
+            },
+          },
+          {
+            Update: {
+              TableName: tableName,
+              Key: {
+                PK: KeyBuilder.bundlePK(claim.bundleId),
+                SK: KeyBuilder.metaSK(),
+              },
+              UpdateExpression:
+                "SET #status = :delivered, updatedAt = :now, #version = #version + :one",
+              ConditionExpression:
+                "attribute_exists(PK) AND #status = :claimed AND claimId = :claimId",
+              ExpressionAttributeNames: {
+                "#status": "status",
+                "#version": "version",
+              },
+              ExpressionAttributeValues: {
+                ":delivered": BundleStatus.DELIVERED,
+                ":claimed": BundleStatus.CLAIMED,
+                ":claimId": claimId,
+                ":now": nowIso,
+                ":one": 1,
+              },
+            },
+          },
+          {
+            Update: {
+              TableName: tableName,
+              Key: {
+                PK: KeyBuilder.shelterPK(claim.shelterId),
+                SK: KeyBuilder.shelterNeedSK(claim.category),
+              },
+              UpdateExpression:
+                "SET reservedQty = reservedQty - :qty, deliveredQty = deliveredQty + :qty, #version = #version + :one, updatedAt = :now",
+              ConditionExpression:
+                "attribute_exists(PK) AND reservedQty >= :qty",
+              ExpressionAttributeNames: {
+                "#version": "version",
+              },
+              ExpressionAttributeValues: {
+                ":qty": claim.quantity,
+                ":one": 1,
+                ":now": nowIso,
+              },
+            },
+          },
+        ],
+      })
+    );
+
+    return {
+      outcome: "UPDATED",
+      data: toClaim({
+        ...claim,
+        status: ClaimStatus.DELIVERED,
+        deliveredAt: nowIso,
+        updatedAt: nowIso,
+      }),
+    };
+  } catch (error) {
+    if (
+      error instanceof TransactionCanceledException ||
+      (error instanceof Error && error.name === "TransactionCanceledException")
+    ) {
+      return {
+        outcome: "CONFLICT",
+        message: "Delivery conflicted with a concurrent state change",
+      };
+    }
+
+    throw error;
+  }
+}
+
+export interface ExpireClaimsSummary {
+  scannedShelters: number;
+  expiredCount: number;
+  skippedCount: number;
+}
+
+export async function expireOverdueClaims(
+  nowEpochSeconds?: number
+): Promise<ExpireClaimsSummary> {
+  const client = getDynamoDBDocumentClient();
+  const tableName = getTableName();
+  const nowDate = new Date();
+  const nowIso = nowDate.toISOString();
+  const nowEpoch = nowEpochSeconds ?? Math.floor(nowDate.getTime() / 1000);
+
+  const shelterIds = await listShelterIds();
+  let expiredCount = 0;
+  let skippedCount = 0;
+
+  for (const shelterId of shelterIds) {
+    let exclusiveStartKey: Record<string, unknown> | undefined;
+
+    do {
+      const result = await client.send(
+        new QueryCommand({
+          TableName: tableName,
+          IndexName: "GSI3",
+          KeyConditionExpression:
+            "GSI3PK = :gsi3pk AND GSI3SK BETWEEN :minSk AND :maxSk",
+          ExpressionAttributeValues: {
+            ":gsi3pk": KeyBuilder.claimGSI3PK(shelterId),
+            ":minSk": `STATUS#${ClaimStatus.CLAIMED}#`,
+            ":maxSk": `STATUS#${ClaimStatus.CLAIMED}#${nowEpoch}#~`,
+          },
+          ExclusiveStartKey: exclusiveStartKey,
+        })
+      );
+
+      for (const raw of result.Items ?? []) {
+        const claim = raw as ClaimItem;
+        if (
+          claim.status !== ClaimStatus.CLAIMED ||
+          claim.expiresAt > nowEpoch
+        ) {
+          skippedCount += 1;
+          continue;
+        }
+
+        try {
+          await client.send(
+            new TransactWriteCommand({
+              TransactItems: [
+                {
+                  Update: {
+                    TableName: tableName,
+                    Key: {
+                      PK: KeyBuilder.claimPK(claim.claimId),
+                      SK: KeyBuilder.metaSK(),
+                    },
+                    UpdateExpression:
+                      "SET #status = :expired, updatedAt = :now, GSI3SK = :newGsi3Sk",
+                    ConditionExpression:
+                      "attribute_exists(PK) AND #status = :claimed",
+                    ExpressionAttributeNames: {
+                      "#status": "status",
+                    },
+                    ExpressionAttributeValues: {
+                      ":expired": ClaimStatus.EXPIRED,
+                      ":claimed": ClaimStatus.CLAIMED,
+                      ":now": nowIso,
+                      ":newGsi3Sk": KeyBuilder.claimGSI3SK(
+                        ClaimStatus.EXPIRED,
+                        nowEpoch,
+                        claim.claimId
+                      ),
+                    },
+                  },
+                },
+                {
+                  Update: {
+                    TableName: tableName,
+                    Key: {
+                      PK: KeyBuilder.bundlePK(claim.bundleId),
+                      SK: KeyBuilder.metaSK(),
+                    },
+                    UpdateExpression:
+                      "SET #status = :available, #version = #version + :one, updatedAt = :now, GSI1PK = :gsi1pk, GSI1SK = :gsi1sk REMOVE claimedBy, claimId",
+                    ConditionExpression:
+                      "attribute_exists(PK) AND #status = :claimed AND claimId = :claimId",
+                    ExpressionAttributeNames: {
+                      "#status": "status",
+                      "#version": "version",
+                    },
+                    ExpressionAttributeValues: {
+                      ":available": BundleStatus.AVAILABLE,
+                      ":claimed": BundleStatus.CLAIMED,
+                      ":claimId": claim.claimId,
+                      ":one": 1,
+                      ":now": nowIso,
+                      ":gsi1pk": KeyBuilder.bundleAvailableGSI1PK(claim.pointId),
+                      ":gsi1sk": KeyBuilder.bundleGSI1SK(
+                        claim.category,
+                        claim.bundleId
+                      ),
+                    },
+                  },
+                },
+                {
+                  Update: {
+                    TableName: tableName,
+                    Key: {
+                      PK: KeyBuilder.shelterPK(claim.shelterId),
+                      SK: KeyBuilder.shelterNeedSK(claim.category),
+                    },
+                    UpdateExpression:
+                      "SET reservedQty = reservedQty - :qty, #version = #version + :one, updatedAt = :now",
+                    ConditionExpression:
+                      "attribute_exists(PK) AND reservedQty >= :qty",
+                    ExpressionAttributeNames: {
+                      "#version": "version",
+                    },
+                    ExpressionAttributeValues: {
+                      ":qty": claim.quantity,
+                      ":one": 1,
+                      ":now": nowIso,
+                    },
+                  },
+                },
+              ],
+            })
+          );
+
+          expiredCount += 1;
+        } catch (error) {
+          if (
+            error instanceof TransactionCanceledException ||
+            (error instanceof Error &&
+              error.name === "TransactionCanceledException")
+          ) {
+            skippedCount += 1;
+            continue;
+          }
+
+          throw error;
+        }
+      }
+
+      exclusiveStartKey = result.LastEvaluatedKey;
+    } while (exclusiveStartKey);
+  }
+
+  return {
+    scannedShelters: shelterIds.length,
+    expiredCount,
+    skippedCount,
+  };
 }
