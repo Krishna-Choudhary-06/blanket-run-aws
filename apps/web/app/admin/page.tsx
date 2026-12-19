@@ -99,6 +99,18 @@ export default function AdminDashboardPage() {
     );
   }, [bundles, searchQuery, pointMap]);
 
+  const filteredPoints = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return points;
+    return points.filter(
+      (pt) =>
+        pt.pointId.toLowerCase().includes(q) ||
+        pt.name.toLowerCase().includes(q) ||
+        pt.city.toLowerCase().includes(q) ||
+        pt.address.toLowerCase().includes(q)
+    );
+  }, [points, searchQuery]);
+
   const totalItems = useMemo(
     () => bundles.reduce((acc, b) => acc + b.quantity, 0),
     [bundles]
@@ -289,13 +301,13 @@ export default function AdminDashboardPage() {
         </section>
 
         {/* Data Table: Available Bundles */}
-        <section id="collection-points" className="flex flex-col gap-gutter-md">
+        <section id="available-bundles" className="flex flex-col gap-gutter-md">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-semibold text-on-surface">
-              Available Inventory &amp; Collection Points
+              Available Inventory
             </h2>
             <span className="font-mono text-xs text-on-surface-subtle tabular-nums">
-              {filteredBundles.length} bundles • {points.length} hubs
+              {filteredBundles.length} bundles
             </span>
           </div>
 
@@ -370,6 +382,101 @@ export default function AdminDashboardPage() {
                       </tr>
                     );
                   })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        {/* Data Table: Collection Points */}
+        <section id="collection-points" className="flex flex-col gap-gutter-md">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-semibold text-on-surface">
+              Collection Points
+            </h2>
+            <span className="font-mono text-xs text-on-surface-subtle tabular-nums">
+              {filteredPoints.length} hubs
+            </span>
+          </div>
+
+          <div className="bg-surface-elevated border border-outline rounded-lg overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead className="bg-surface border-b border-outline">
+                <tr>
+                  <th className="px-gutter-lg py-gutter-md text-[11px] font-semibold uppercase tracking-wider text-on-surface-subtle">
+                    Point ID
+                  </th>
+                  <th className="px-gutter-lg py-gutter-md text-[11px] font-semibold uppercase tracking-wider text-on-surface-subtle">
+                    Name
+                  </th>
+                  <th className="px-gutter-lg py-gutter-md text-[11px] font-semibold uppercase tracking-wider text-on-surface-subtle">
+                    City
+                  </th>
+                  <th className="px-gutter-lg py-gutter-md text-[11px] font-semibold uppercase tracking-wider text-on-surface-subtle">
+                    Address
+                  </th>
+                  <th className="px-gutter-lg py-gutter-md text-[11px] font-semibold uppercase tracking-wider text-on-surface-subtle">
+                    Status
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-outline">
+                {loading ? (
+                  <tr>
+                    <td
+                      colSpan={5}
+                      className="px-gutter-lg py-gutter-xl text-sm text-on-surface-subtle"
+                    >
+                      Loading collection points...
+                    </td>
+                  </tr>
+                ) : filteredPoints.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={5}
+                      className="px-gutter-lg py-gutter-xl text-sm text-on-surface-subtle"
+                    >
+                      No collection points found. Click &quot;+ Add Point&quot; to create a hub.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredPoints.map((pt) => (
+                    <tr
+                      key={pt.pointId}
+                      className="hover:bg-surface transition-colors"
+                    >
+                      <td className="px-gutter-lg py-gutter-md font-mono text-xs text-on-surface tabular-nums">
+                        {pt.pointId}
+                      </td>
+                      <td className="px-gutter-lg py-gutter-md text-sm font-medium text-on-surface">
+                        {pt.name}
+                      </td>
+                      <td className="px-gutter-lg py-gutter-md text-[13px] text-on-surface-muted">
+                        {pt.city}
+                      </td>
+                      <td className="px-gutter-lg py-gutter-md text-[13px] text-on-surface-muted">
+                        {pt.address}
+                      </td>
+                      <td className="px-gutter-lg py-gutter-md">
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-medium ${
+                            pt.status === "ACTIVE"
+                              ? "bg-success border-success-border text-on-success"
+                              : "bg-surface-muted border-outline text-on-surface-muted"
+                          }`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              pt.status === "ACTIVE"
+                                ? "bg-emerald"
+                                : "bg-on-surface-subtle"
+                            }`}
+                          />
+                          {pt.status}
+                        </span>
+                      </td>
+                    </tr>
+                  ))
                 )}
               </tbody>
             </table>

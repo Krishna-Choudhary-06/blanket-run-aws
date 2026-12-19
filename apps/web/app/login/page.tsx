@@ -1,6 +1,6 @@
 "use client";
 
-import { Lock, Mail, ShieldCheck } from "lucide-react";
+import { KeyRound, Lock, Mail, ShieldCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import {
@@ -9,13 +9,23 @@ import {
 } from "@/src/context/AuthContext";
 
 export default function LoginPage() {
-  const { isAuthenticated, isLoading, roles, login, signup } = useAuth();
+  const {
+    isAuthenticated,
+    isLoading,
+    roles,
+    login,
+    signup,
+    confirmSignup,
+    resendSignupCode,
+  } = useAuth();
   const router = useRouter();
   const region = process.env.NEXT_PUBLIC_AWS_REGION || "ap-southeast-2";
 
-  const [mode, setMode] = useState<"login" | "signup">("login");
+  const [mode, setMode] = useState<"login" | "signup" | "verify">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [verificationCode, setVerificationCode] = useState("");
+  const [resending, setResending] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -46,10 +56,18 @@ export default function LoginPage() {
           return;
         }
         router.replace(target);
-      } else {
+      } else if (mode === "signup") {
         await signup(email, password);
+        setVerificationCode("");
         setNotice(
-          "Account created. Ask an admin to assign your Cognito group, then sign in."
+          `Verification code sent to ${email.trim()}. Enter the 6-digit code below.`
+        );
+        setMode("verify");
+      } else {
+        await confirmSignup(email, verificationCode);
+        setVerificationCode("");
+        setNotice(
+          "Email verified! Your account has been added to the VOLUNTEER group. Sign in below."
         );
         setMode("login");
       }
@@ -59,6 +77,22 @@ export default function LoginPage() {
       );
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleResendCode = async () => {
+    setError(null);
+    setNotice(null);
+    setResending(true);
+    try {
+      await resendSignupCode(email);
+      setNotice(`A new verification code was sent to ${email.trim()}.`);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to resend verification code"
+      );
+    } finally {
+      setResending(false);
     }
   };
 
@@ -197,24 +231,48 @@ export default function LoginPage() {
             </div>
           </label>
 
-          <label className="flex flex-col gap-1.5">
-            <span className="text-xs font-medium text-on-surface">
-              Password
-            </span>
-            <div className="relative flex items-center">
-              <Lock className="w-4 h-4 text-on-surface-subtle absolute left-3 pointer-events-none" />
-              <input
-                type="password"
-                required
-                minLength={8}
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••••••"
-                className="w-full pl-9 pr-3 py-2 rounded bg-surface-elevated border border-outline text-sm text-on-surface placeholder:text-on-surface-subtle focus:border-primary focus:outline-none"
-              />
-            </div>
-          </label>
+          {mode === "verify" ? (
+            <label className="flex flex-col gap-1.5">
+              <span className="text-xs font-medium text-on-surface">
+                6-digit verification code
+              </span>
+              <div className="relative flex items-center">
+                <KeyRound className="w-4 h-4 text-on-surface-subtle absolute left-3 pointer-events-none" />
+                <input
+                  type="text"
+                  required
+                  inputMode="numeric"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
+                  value={verificationCode}
+                  onChange={(e) =>
+                    setVerificationCode(e.target.value.replace(/\D/g, ""))
+                  }
+                  placeholder="123456"
+                  className="w-full pl-9 pr-3 py-2 rounded bg-surface-elevated border border-outline text-sm font-mono tracking-widest text-on-surface placeholder:text-on-surface-subtle focus:border-primary focus:outline-none"
+                />
+              </div>
+            </label>
+          ) : (
+            <label className="flex flex-col gap-1.5">
+              <span className="text-xs font-medium text-on-surface">
+                Password
+              </span>
+              <div className="relative flex items-center">
+                <Lock className="w-4 h-4 text-on-surface-subtle absolute left-3 pointer-events-none" />
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••••••"
+                  className="w-full pl-9 pr-3 py-2 rounded bg-surface-elevated border border-outline text-sm text-on-surface placeholder:text-on-surface-subtle focus:border-primary focus:outline-none"
+                />
+              </div>
+            </label>
+          )}
 
           <button
             type="submit"
@@ -227,9 +285,34 @@ export default function LoginPage() {
                 ? "Authenticating..."
                 : mode === "login"
                   ? "Sign in with Cognito"
-                  : "Create Cognito Account"}
+                  : mode === "signup"
+                    ? "Create Cognito Account"
+                    : "Verify & Activate Account"}
             </span>
           </button>
+
+          {mode === "verify" && (
+            <div className="flex items-center justify-between text-xs text-on-surface-muted">
+              <button
+                type="button"
+                disabled={resending || !email.trim()}
+                onClick={handleResendCode}
+                className="hover:text-on-surface underline underline-offset-4 disabled:opacity-50 cursor-pointer"
+              >
+                {resending ? "Resending..." : "Resend verification code"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("login");
+                  setError(null);
+                }}
+                className="hover:text-on-surface cursor-pointer"
+              >
+                Back to Sign In
+              </button>
+            </div>
+          )}
         </form>
 
         {/* Supported Cognito Groups Footer */}

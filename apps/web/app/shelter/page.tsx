@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, SlidersHorizontal } from "lucide-react";
+import { Building2, Plus, SlidersHorizontal, Truck } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { DashboardShell } from "@/src/components/DashboardShell";
 import { ProtectedRoute } from "@/src/components/ProtectedRoute";
@@ -8,9 +8,20 @@ import { useAuth } from "@/src/context/AuthContext";
 import {
   api,
   ApiError,
+  BUNDLE_CATEGORIES,
   type BundleCategory,
+  type Claim,
+  type ClaimStatus,
   type ShelterWithNeeds,
 } from "@/src/lib/api";
+
+const CLAIM_STATUS_BADGE: Record<ClaimStatus, string> = {
+  CLAIMED: "bg-claimed border-claimed-border text-on-claimed",
+  PICKED_UP: "bg-warning border-warning-border text-on-warning",
+  DELIVERED: "bg-success border-success-border text-on-success",
+  EXPIRED: "bg-danger border-danger-border text-on-danger",
+  CANCELLED: "bg-surface-muted border-outline text-on-surface-muted",
+};
 
 export default function ShelterDashboardPage() {
   const { idToken } = useAuth();
@@ -24,6 +35,11 @@ export default function ShelterDashboardPage() {
     message: string;
   } | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [incomingClaims, setIncomingClaims] = useState<Claim[]>([]);
+  const [loadingClaims, setLoadingClaims] = useState(false);
+  const [newCategory, setNewCategory] = useState<BundleCategory | "">("");
+  const [newCategoryQty, setNewCategoryQty] = useState(10);
+  const [addingCategory, setAddingCategory] = useState(false);
 
   const loadShelters = useCallback(async () => {
     if (!idToken) return;
@@ -71,6 +87,73 @@ export default function ShelterDashboardPage() {
       null,
     [shelters, selectedShelterId]
   );
+
+  const missingCategories = useMemo(() => {
+    if (!activeShelter) return [];
+    return BUNDLE_CATEGORIES.filter(
+      (cat) => !activeShelter.needs.some((n) => n.category === cat)
+    );
+  }, [activeShelter]);
+
+  useEffect(() => {
+    if (missingCategories.length > 0) {
+      setNewCategory((prev) =>
+        prev && missingCategories.includes(prev) ? prev : missingCategories[0]
+      );
+    } else {
+      setNewCategory("");
+    }
+  }, [missingCategories]);
+
+  const loadShelterClaims = useCallback(async () => {
+    if (!idToken || !activeShelter) {
+      setIncomingClaims([]);
+      return;
+    }
+    setLoadingClaims(true);
+    try {
+      const res = await api.getShelterClaims(idToken, activeShelter.shelterId);
+      setIncomingClaims(res.items);
+    } catch {
+      setIncomingClaims([]);
+    } finally {
+      setLoadingClaims(false);
+    }
+  }, [idToken, activeShelter]);
+
+  useEffect(() => {
+    loadShelterClaims();
+  }, [loadShelterClaims]);
+
+  const handleAddCategoryNeed = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!idToken || !activeShelter || !newCategory) return;
+    setAddingCategory(true);
+    setConflictError(null);
+    setSuccessMsg(null);
+    try {
+      const created = await api.updateShelterNeed(
+        idToken,
+        activeShelter.shelterId,
+        {
+          category: newCategory,
+          requiredQty: Number(newCategoryQty),
+        }
+      );
+      setSuccessMsg(
+        `Added ${activeShelter.shelterId} ${created.category} requirement (${created.requiredQty}).`
+      );
+      await loadShelters();
+    } catch (err) {
+      setConflictError({
+        category: "GLOBAL",
+        message:
+          err instanceof ApiError ? err.message : "Failed to add category need",
+      });
+    } finally {
+      setAddingCategory(false);
+    }
+  };
 
   const handleSaveCategory = async (
     e: FormEvent,
@@ -126,6 +209,11 @@ export default function ShelterDashboardPage() {
             label: "Update Needs",
             href: "#update-needs",
             icon: <SlidersHorizontal className="w-4 h-4" />,
+          },
+          {
+            label: "Incoming Deliveries",
+            href: "#incoming-deliveries",
+            icon: <Truck className="w-4 h-4" />,
           },
         ]}
       >
@@ -344,6 +432,50 @@ export default function ShelterDashboardPage() {
                       </form>
                     );
                   })}
+
+                  {missingCategories.length > 0 && (
+                    <form
+                      onSubmit={handleAddCategoryNeed}
+                      className="pt-gutter-md border-t border-outline flex flex-col gap-2"
+                    >
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-on-surface-subtle">
+                        Add Category Need
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <select
+                          value={newCategory}
+                          onChange={(e) =>
+                            setNewCategory(e.target.value as BundleCategory)
+                          }
+                          className="px-2.5 py-2 rounded bg-surface border border-outline text-xs text-on-surface focus:border-primary focus:outline-none"
+                        >
+                          {missingCategories.map((cat) => (
+                            <option key={cat} value={cat}>
+                              {cat}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="number"
+                          min={1}
+                          required
+                          value={newCategoryQty}
+                          onChange={(e) =>
+                            setNewCategoryQty(Number(e.target.value))
+                          }
+                          className="w-24 px-2.5 py-2 rounded bg-surface border border-outline text-sm text-on-surface tabular-nums focus:border-primary focus:outline-none"
+                        />
+                        <button
+                          type="submit"
+                          disabled={addingCategory}
+                          className="inline-flex items-center gap-1 px-3 py-2 rounded bg-surface-muted border border-outline text-xs font-medium text-on-surface hover:bg-surface disabled:opacity-60 cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>{addingCategory ? "Adding..." : "Add"}</span>
+                        </button>
+                      </div>
+                    </form>
+                  )}
                 </div>
               </>
             ) : (
@@ -352,6 +484,116 @@ export default function ShelterDashboardPage() {
               </p>
             )}
           </aside>
+        </section>
+
+        {/* Incoming Deliveries Table */}
+        <section
+          id="incoming-deliveries"
+          className="flex flex-col gap-gutter-md"
+        >
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-lg font-semibold text-on-surface">
+                Incoming Deliveries
+                {activeShelter ? ` — ${activeShelter.name}` : ""}
+              </h2>
+              <p className="text-[13px] text-on-surface-subtle mt-0.5">
+                Live volunteer claims and delivery progress for the selected
+                shelter
+              </p>
+            </div>
+            <span className="font-mono text-xs text-on-surface-subtle tabular-nums">
+              {incomingClaims.length} claims
+            </span>
+          </div>
+
+          <div className="bg-surface-elevated border border-outline rounded-lg overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead className="bg-surface border-b border-outline">
+                <tr>
+                  <th className="px-gutter-lg py-gutter-md text-[11px] font-semibold uppercase tracking-wider text-on-surface-subtle">
+                    Claim ID
+                  </th>
+                  <th className="px-gutter-lg py-gutter-md text-[11px] font-semibold uppercase tracking-wider text-on-surface-subtle">
+                    Bundle
+                  </th>
+                  <th className="px-gutter-lg py-gutter-md text-[11px] font-semibold uppercase tracking-wider text-on-surface-subtle">
+                    Category
+                  </th>
+                  <th className="px-gutter-lg py-gutter-md text-right text-[11px] font-semibold uppercase tracking-wider text-on-surface-subtle">
+                    Qty
+                  </th>
+                  <th className="px-gutter-lg py-gutter-md text-[11px] font-semibold uppercase tracking-wider text-on-surface-subtle">
+                    Volunteer
+                  </th>
+                  <th className="px-gutter-lg py-gutter-md text-[11px] font-semibold uppercase tracking-wider text-on-surface-subtle">
+                    Status
+                  </th>
+                  <th className="px-gutter-lg py-gutter-md text-[11px] font-semibold uppercase tracking-wider text-on-surface-subtle">
+                    Updated
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-outline">
+                {loadingClaims ? (
+                  <tr>
+                    <td
+                      colSpan={7}
+                      className="px-gutter-lg py-gutter-xl text-sm text-on-surface-subtle"
+                    >
+                      Loading incoming deliveries...
+                    </td>
+                  </tr>
+                ) : incomingClaims.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={7}
+                      className="px-gutter-lg py-gutter-xl text-sm text-on-surface-subtle"
+                    >
+                      No incoming claims or deliveries for this shelter yet.
+                    </td>
+                  </tr>
+                ) : (
+                  incomingClaims.map((claim) => (
+                    <tr
+                      key={claim.claimId}
+                      className="hover:bg-surface transition-colors"
+                    >
+                      <td className="px-gutter-lg py-gutter-md font-mono text-xs text-on-surface tabular-nums">
+                        {claim.claimId}
+                      </td>
+                      <td className="px-gutter-lg py-gutter-md font-mono text-xs text-on-surface-muted tabular-nums">
+                        {claim.bundleId}
+                      </td>
+                      <td className="px-gutter-lg py-gutter-md">
+                        <span className="text-xs font-medium px-2 py-0.5 rounded bg-surface-muted text-on-surface-muted">
+                          {claim.category}
+                        </span>
+                      </td>
+                      <td className="px-gutter-lg py-gutter-md text-right text-sm text-on-surface tabular-nums">
+                        {claim.quantity}
+                      </td>
+                      <td className="px-gutter-lg py-gutter-md font-mono text-xs text-on-surface-muted">
+                        {claim.volunteerId.slice(0, 12)}
+                      </td>
+                      <td className="px-gutter-lg py-gutter-md">
+                        <span
+                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-xs font-medium ${
+                            CLAIM_STATUS_BADGE[claim.status]
+                          }`}
+                        >
+                          {claim.status}
+                        </span>
+                      </td>
+                      <td className="px-gutter-lg py-gutter-md font-mono text-xs text-on-surface-subtle tabular-nums">
+                        {new Date(claim.updatedAt).toLocaleString()}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </section>
       </DashboardShell>
     </ProtectedRoute>

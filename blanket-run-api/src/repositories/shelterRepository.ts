@@ -243,10 +243,62 @@ export async function updateShelterNeed(
 
   const need = existing?.Item as ShelterNeedItem | undefined;
   if (!need) {
-    return {
-      outcome: "NOT_FOUND",
-      message: `Shelter need for '${shelterId}' and category '${category}' not found`,
+    const shelterRes = await client.send(
+      new GetCommand({
+        TableName: tableName,
+        Key: {
+          PK: KeyBuilder.shelterPK(shelterId),
+          SK: KeyBuilder.metaSK(),
+        },
+      })
+    );
+    if (!shelterRes?.Item) {
+      return {
+        outcome: "NOT_FOUND",
+        message: `Shelter '${shelterId}' not found`,
+      };
+    }
+
+    const nowIso = new Date().toISOString();
+    const newNeed: ShelterNeedItem = {
+      PK: KeyBuilder.shelterPK(shelterId),
+      SK: KeyBuilder.shelterNeedSK(category),
+      entityType: "SHELTER_NEED",
+      shelterId,
+      category,
+      requiredQty,
+      reservedQty: 0,
+      deliveredQty: 0,
+      version: 1,
+      updatedAt: nowIso,
     };
+
+    try {
+      await client.send(
+        new PutCommand({
+          TableName: tableName,
+          Item: newNeed,
+          ConditionExpression:
+            "attribute_not_exists(PK) AND attribute_not_exists(SK)",
+        })
+      );
+      return {
+        outcome: "UPDATED",
+        data: toShelterNeed(newNeed),
+      };
+    } catch (error) {
+      if (
+        error instanceof ConditionalCheckFailedException ||
+        (error instanceof Error &&
+          error.name === "ConditionalCheckFailedException")
+      ) {
+        return {
+          outcome: "CONFLICT",
+          message: "Shelter need was created concurrently; please retry",
+        };
+      }
+      throw error;
+    }
   }
 
   const usedQty = need.reservedQty + need.deliveredQty;

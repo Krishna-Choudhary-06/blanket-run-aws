@@ -20,13 +20,16 @@
   - Migrated `BlanketRunApi` in `blanket-run-api/template.yaml` to `AWS::Serverless::HttpApi` with Cognito User Pool (`BlanketRunUserPool`), App Client (`BlanketRunUserPoolClient`), 3 User Pool Groups (`ADMIN`, `VOLUNTEER`, `SHELTER_MANAGER`), JWT Authorizer on all routes except `GET /health`, CORS, and `UserPoolId`/`UserPoolClientId`/`ApiUrl` outputs.
   - Added JWT + RBAC helper (`blanket-run-api/src/utils/auth.ts`) and `401`/`403` helpers (`blanket-run-api/src/utils/response.ts`), and enforced role checks on all 11 protected Lambda handlers (deriving `volunteerId` exclusively from `auth.userId`).
   - Added RBAC unit tests (`tests/unit/auth.test.ts`) and updated all M1–M3 unit/integration tests to pass JWT claims.
-  - Built Next.js (`apps/web`) Cognito AuthContext (`src/context/AuthContext.tsx`), typed API client (`src/lib/api.ts`), `ProtectedRoute` (`src/components/ProtectedRoute.tsx`), `/login`, `/admin`, `/volunteer`, and `/shelter` dashboards.
+  - Built Next.js (`apps/web`) Cognito AuthContext (`src/context/AuthContext.tsx` including `confirmSignup` & `resendSignupCode`), typed API client (`src/lib/api.ts`), `ProtectedRoute` (`src/components/ProtectedRoute.tsx`), public Stitch-styled landing page (`/`), `/login` (with 6-digit email verification), `/admin` (with Collection Points table), `/volunteer`, and `/shelter` (with Incoming Deliveries table & Add Category Need form).
+  - Added Cognito `PostConfirmation` Lambda trigger (`blanket-run-api/src/handlers/auth/postConfirmation.ts`) to auto-assign newly confirmed users to `VOLUNTEER`, plus `GET /shelters/{shelterId}/claims` (`blanket-run-api/src/handlers/shelters/listClaims.ts`) and upsert support in `PUT /shelters/{shelterId}/needs`.
+  - Removed unused `apps/web/src/components/AppHeader.tsx`.
   - Added demo user seeding script (`blanket-run-api/scripts/seed-users.sh`).
 
 ## Tests Executed
 
 - `npm --prefix blanket-run-api run compile` (`tsc --noEmit`): **Passed** (0 errors).
 - `npm --prefix blanket-run-api test` (`vitest run tests/unit`): **Passed** (5 test files, 44 tests passed).
+- `npm --prefix apps/web run build` (`next build`): **Passed** (all routes compiled & prerendered).
 - `npm --prefix blanket-run-api run seed` (`TABLE_NAME=BlanketRunTable`, `AWS_REGION=ap-southeast-2`): **Passed** (2 Collection Points, 3 Shelters with 6 Shelter Needs, and 5 Bundles verified idempotently in live `BlanketRunTable`).
 - `npm --prefix blanket-run-api run test:integration` (`RUN_INTEGRATION_TESTS=true`, `TABLE_NAME=BlanketRunTable`, `AWS_REGION=ap-southeast-2`): **Passed** (3 test files, 6 tests passed — M1 DynamoDB/GSI1, M2 20-request concurrency race & idempotency, M3 claim lifecycle & overdue expiration).
 

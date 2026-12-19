@@ -402,6 +402,38 @@ export async function listVolunteerClaims(
   return claims;
 }
 
+export async function listShelterClaims(
+  shelterId: string
+): Promise<Claim[]> {
+  const client = getDynamoDBDocumentClient();
+  const tableName = getTableName();
+  const claims: Claim[] = [];
+  let exclusiveStartKey: Record<string, unknown> | undefined;
+
+  do {
+    const result = await client.send(
+      new QueryCommand({
+        TableName: tableName,
+        IndexName: "GSI3",
+        KeyConditionExpression: "GSI3PK = :gsi3pk",
+        ExpressionAttributeValues: {
+          ":gsi3pk": KeyBuilder.claimGSI3PK(shelterId),
+        },
+        ScanIndexForward: false,
+        ExclusiveStartKey: exclusiveStartKey,
+      })
+    );
+
+    for (const raw of result.Items ?? []) {
+      claims.push(toClaim(raw as ClaimItem));
+    }
+
+    exclusiveStartKey = result.LastEvaluatedKey;
+  } while (exclusiveStartKey);
+
+  return claims;
+}
+
 export type ClaimTransitionOutcome =
   | { outcome: "UPDATED"; data: Claim }
   | { outcome: "NOT_FOUND"; message: string }

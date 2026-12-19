@@ -33,6 +33,8 @@ interface AuthContextValue {
   isLoading: boolean;
   login: (email: string, password: string) => Promise<UserRole[]>;
   signup: (email: string, password: string) => Promise<void>;
+  confirmSignup: (email: string, code: string) => Promise<void>;
+  resendSignupCode: (email: string) => Promise<void>;
   logout: () => void;
 }
 
@@ -205,6 +207,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const confirmSignup = useCallback(async (email: string, code: string) => {
+    const client = getCognitoClient();
+    if (!client) {
+      throw new Error(
+        "Cognito environment variables are not configured in apps/web/.env.local"
+      );
+    }
+
+    await client.confirmSignUp({
+      username: email.trim(),
+      confirmationCode: code.trim(),
+    });
+  }, []);
+
+  const resendSignupCode = useCallback(async (email: string) => {
+    const client = getCognitoClient();
+    if (!client) {
+      throw new Error(
+        "Cognito environment variables are not configured in apps/web/.env.local"
+      );
+    }
+
+    await client.resendSignUpCode({
+      username: email.trim(),
+    });
+  }, []);
+
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
@@ -215,9 +244,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isLoading,
       login,
       signup,
+      confirmSignup,
+      resendSignupCode,
       logout,
     }),
-    [user, roles, idToken, isLoading, login, signup, logout]
+    [
+      user,
+      roles,
+      idToken,
+      isLoading,
+      login,
+      signup,
+      confirmSignup,
+      resendSignupCode,
+      logout,
+    ]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

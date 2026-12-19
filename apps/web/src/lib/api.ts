@@ -237,6 +237,12 @@ export const api = {
       idToken
     ),
 
+  getShelterClaims: (idToken: string, shelterId: string) =>
+    apiRequest<{ items: Claim[]; count: number }>(
+      `/shelters/${shelterId}/claims`,
+      idToken
+    ),
+
   updateShelterNeed: (
     idToken: string,
     shelterId: string,
