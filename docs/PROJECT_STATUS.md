@@ -37,7 +37,8 @@
 
 ## Deployment Status
 
-- `sam deploy`: Pending user execution to deploy M4 Cognito User Pool, HTTP API JWT Authorizer, and updated RBAC Lambda handlers.
+- `sam deploy` (`blanket-run-api` in `ap-southeast-2`): **Deployed** (`https://1qijbo5j0k.execute-api.ap-southeast-2.amazonaws.com/Prod`, CORS `FrontendUrl=https://blanket-run-aws-h26eg0.amplify.app`).
+- `aws amplifygen3 deploy` (`blanket-run-aws` `production` in `ap-southeast-2`): **Deployed** (`https://blanket-run-aws-h26eg0.amplify.app`, HTTP 200).
 
 ## Exact Next Task
 
