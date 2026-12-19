@@ -1,7 +1,7 @@
 # Blanket Run — Project Status
 
-**Last Updated:** 2026-12-18  
-**Current Milestone:** M4 — Auth & Frontend (Cognito & RBAC + Next.js Dashboards implemented locally, pending AWS deploy & frontend dev run)
+**Last Updated:** 2026-12-19  
+**Current Milestone:** M4 — Auth & Frontend (Cognito & RBAC + Next.js Dashboards implemented locally, DynamoDB seeded & live integration tests verified, pending M4 AWS deploy & frontend dev run)
 
 ## Completed Features
 
@@ -27,6 +27,8 @@
 
 - `npm --prefix blanket-run-api run compile` (`tsc --noEmit`): **Passed** (0 errors).
 - `npm --prefix blanket-run-api test` (`vitest run tests/unit`): **Passed** (5 test files, 44 tests passed).
+- `npm --prefix blanket-run-api run seed` (`TABLE_NAME=BlanketRunTable`, `AWS_REGION=ap-southeast-2`): **Passed** (2 Collection Points, 3 Shelters with 6 Shelter Needs, and 5 Bundles verified idempotently in live `BlanketRunTable`).
+- `npm --prefix blanket-run-api run test:integration` (`RUN_INTEGRATION_TESTS=true`, `TABLE_NAME=BlanketRunTable`, `AWS_REGION=ap-southeast-2`): **Passed** (3 test files, 6 tests passed — M1 DynamoDB/GSI1, M2 20-request concurrency race & idempotency, M3 claim lifecycle & overdue expiration).
 
 ## Deployment Status
 
