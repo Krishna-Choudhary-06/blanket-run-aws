@@ -2,6 +2,7 @@
 
 import {
   BarChart3,
+  MapPin,
   MapPinPlus,
   Plus,
   Store,
@@ -10,6 +11,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { DashboardShell } from "@/src/components/DashboardShell";
+import { DispatchMap, type MapCoord } from "@/src/components/DispatchMap";
 import { ProtectedRoute } from "@/src/components/ProtectedRoute";
 import { useAuth } from "@/src/context/AuthContext";
 import {
@@ -35,6 +37,8 @@ export default function AdminDashboardPage() {
   // Modals
   const [showPointModal, setShowPointModal] = useState(false);
   const [showBundleModal, setShowBundleModal] = useState(false);
+  const [pendingPin, setPendingPin] = useState<MapCoord | null>(null);
+  const [customCoords, setCustomCoords] = useState<Record<string, MapCoord>>({});
 
   // Create Point Form
   const [pointName, setPointName] = useState("");
@@ -138,6 +142,13 @@ export default function AdminDashboardPage() {
         city: pointCity,
         address: pointAddress,
       });
+      if (pendingPin) {
+        setCustomCoords((prev) => ({
+          ...prev,
+          [created.pointId]: pendingPin,
+        }));
+        setPendingPin(null);
+      }
       setPointName("");
       setPointCity("");
       setPointAddress("");
@@ -191,6 +202,11 @@ export default function AdminDashboardPage() {
             label: "Inventory & Bundles",
             href: "/admin",
             icon: <Table2 className="w-4 h-4" />,
+          },
+          {
+            label: "Dispatch Map",
+            href: "#dispatch-map",
+            icon: <MapPin className="w-4 h-4" />,
           },
           {
             label: "Collection Points",
@@ -299,6 +315,21 @@ export default function AdminDashboardPage() {
             </p>
           </article>
         </section>
+
+        {/* Interactive Dispatch Map Simulation */}
+        <DispatchMap
+          points={points}
+          bundles={bundles}
+          shelters={shelters}
+          customCoords={customCoords}
+          pendingPin={pendingPin}
+          onMapClickCreate={({ city, address, coord }) => {
+            setPendingPin(coord);
+            setPointCity(city);
+            setPointAddress(address);
+            setShowPointModal(true);
+          }}
+        />
 
         {/* Data Table: Available Bundles */}
         <section id="available-bundles" className="flex flex-col gap-gutter-md">
@@ -584,7 +615,10 @@ export default function AdminDashboardPage() {
                 </h3>
                 <button
                   type="button"
-                  onClick={() => setShowPointModal(false)}
+                  onClick={() => {
+                    setShowPointModal(false);
+                    setPendingPin(null);
+                  }}
                   className="text-on-surface-subtle hover:text-on-surface cursor-pointer"
                 >
                   <X className="w-4 h-4" />
@@ -622,7 +656,10 @@ export default function AdminDashboardPage() {
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowPointModal(false)}
+                  onClick={() => {
+                    setShowPointModal(false);
+                    setPendingPin(null);
+                  }}
                   className="px-4 py-2 rounded bg-surface border border-outline text-xs font-medium text-on-surface-muted cursor-pointer"
                 >
                   Cancel
