@@ -1,6 +1,7 @@
 import type { APIGatewayProxyHandler } from "aws-lambda";
 import { createPoint } from "../../repositories/pointRepository";
 import { getAuthContext, requireRole } from "../../utils/auth";
+import { getRequestId, logEvent } from "../../utils/logger";
 import {
   authErrorResponse,
   badRequest,
@@ -10,7 +11,8 @@ import {
 } from "../../utils/response";
 import { createPointSchema, parseJsonBody } from "../../validators/schemas";
 
-export const handler: APIGatewayProxyHandler = async (event) => {
+export const handler: APIGatewayProxyHandler = async (event, context) => {
+  const requestId = getRequestId(event, context);
   try {
     const auth = getAuthContext(event);
     requireRole(auth, ["ADMIN"]);
@@ -21,6 +23,13 @@ export const handler: APIGatewayProxyHandler = async (event) => {
     }
 
     const point = await createPoint(parsed.data);
+    logEvent("INFO", {
+      operation: "createPoint",
+      requestId,
+      userId: auth.userId,
+      pointId: point.pointId,
+      outcome: "CREATED",
+    });
     return created(point);
   } catch (error) {
     const authRes = authErrorResponse(error);
@@ -33,7 +42,11 @@ export const handler: APIGatewayProxyHandler = async (event) => {
     ) {
       return conflict("Collection point already exists");
     }
-    console.error("Error creating collection point:", error);
+    logEvent("ERROR", {
+      operation: "createPoint",
+      requestId,
+      error: error instanceof Error ? error.message : String(error),
+    });
     return serverError("Failed to create collection point");
   }
 };

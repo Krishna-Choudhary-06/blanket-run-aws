@@ -1,6 +1,7 @@
 import type { APIGatewayProxyHandler } from "aws-lambda";
 import { updateShelterNeed } from "../../repositories/shelterRepository";
 import { getAuthContext, requireRole } from "../../utils/auth";
+import { getRequestId, logEvent } from "../../utils/logger";
 import {
   authErrorResponse,
   badRequest,
@@ -15,7 +16,8 @@ import {
   updateShelterNeedBodySchema,
 } from "../../validators/schemas";
 
-export const handler: APIGatewayProxyHandler = async (event) => {
+export const handler: APIGatewayProxyHandler = async (event, context) => {
+  const requestId = getRequestId(event, context);
   try {
     const auth = getAuthContext(event);
     requireRole(auth, ["SHELTER_MANAGER", "ADMIN"]);
@@ -41,6 +43,16 @@ export const handler: APIGatewayProxyHandler = async (event) => {
       parsedBody.data.requiredQty
     );
 
+    logEvent(result.outcome === "UPDATED" ? "INFO" : "WARN", {
+      operation: "updateShelterNeed",
+      requestId,
+      userId: auth.userId,
+      shelterId: shelterIdResult.data,
+      category: parsedBody.data.category,
+      requiredQty: parsedBody.data.requiredQty,
+      outcome: result.outcome,
+    });
+
     switch (result.outcome) {
       case "UPDATED":
         return ok(result.data);
@@ -54,7 +66,12 @@ export const handler: APIGatewayProxyHandler = async (event) => {
     if (authRes) {
       return authRes;
     }
-    console.error("Error updating shelter need:", error);
+    logEvent("ERROR", {
+      operation: "updateShelterNeed",
+      requestId,
+      shelterId: event.pathParameters?.shelterId,
+      error: error instanceof Error ? error.message : String(error),
+    });
     return serverError("Failed to update shelter need");
   }
 };

@@ -1,6 +1,7 @@
 import type { APIGatewayProxyHandler } from "aws-lambda";
 import { deliverClaim } from "../../repositories/claimRepository";
 import { getAuthContext, requireRole } from "../../utils/auth";
+import { getRequestId, logEvent } from "../../utils/logger";
 import {
   authErrorResponse,
   badRequest,
@@ -11,7 +12,8 @@ import {
 } from "../../utils/response";
 import { claimIdParamSchema } from "../../validators/schemas";
 
-export const handler: APIGatewayProxyHandler = async (event) => {
+export const handler: APIGatewayProxyHandler = async (event, context) => {
+  const requestId = getRequestId(event, context);
   try {
     const auth = getAuthContext(event);
     requireRole(auth, ["VOLUNTEER"]);
@@ -27,6 +29,13 @@ export const handler: APIGatewayProxyHandler = async (event) => {
     }
 
     const result = await deliverClaim(claimIdResult.data, auth.userId);
+    logEvent(result.outcome === "UPDATED" ? "INFO" : "WARN", {
+      operation: "deliverClaim",
+      requestId,
+      userId: auth.userId,
+      claimId: claimIdResult.data,
+      outcome: result.outcome,
+    });
 
     switch (result.outcome) {
       case "UPDATED":
@@ -41,7 +50,12 @@ export const handler: APIGatewayProxyHandler = async (event) => {
     if (authRes) {
       return authRes;
     }
-    console.error("Error confirming claim delivery:", error);
+    logEvent("ERROR", {
+      operation: "deliverClaim",
+      requestId,
+      claimId: event.pathParameters?.claimId,
+      error: error instanceof Error ? error.message : String(error),
+    });
     return serverError("Failed to confirm claim delivery");
   }
 };
