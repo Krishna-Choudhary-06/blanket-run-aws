@@ -24,6 +24,7 @@
   - Added Cognito `PostConfirmation` Lambda trigger (`blanket-run-api/src/handlers/auth/postConfirmation.ts`) to auto-assign newly confirmed users to `VOLUNTEER`, plus `GET /shelters/{shelterId}/claims` (`blanket-run-api/src/handlers/shelters/listClaims.ts`) and upsert support in `PUT /shelters/{shelterId}/needs`.
   - Added structured JSON CloudWatch logging (`blanket-run-api/src/utils/logger.ts`) across handlers, `ExpireClaimsErrorAlarm` (`AWS::CloudWatch::Alarm`), and DynamoDB Streams `NotificationFunction` (`blanket-run-api/src/handlers/notifications/streamProcessor.ts`).
   - Removed unused `apps/web/src/components/AppHeader.tsx`.
+  - Added monorepo AWS Amplify Hosting build spec (`amplify.yml` targeting `appRoot: apps/web`).
   - Added demo user seeding script (`blanket-run-api/scripts/seed-users.sh`).
 
 ## Tests Executed
